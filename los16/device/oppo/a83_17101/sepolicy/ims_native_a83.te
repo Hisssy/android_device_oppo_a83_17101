@@ -1,0 +1,19 @@
+type a83_ims_ua, domain;
+type a83_ims_ua_exec, exec_type, vendor_file_type, file_type;
+type a83_ims_ua_socket, file_type;
+
+type a83_ims_stack, domain;
+type a83_ims_stack_exec, exec_type, vendor_file_type, file_type;
+type a83_ims_stack_socket, file_type;
+
+init_daemon_domain(a83_ims_ua)
+init_daemon_domain(a83_ims_stack)
+net_domain(a83_ims_ua)
+net_domain(a83_ims_stack)
+
+allow a83_ims_stack self:capability { setuid setgid };
+allow a83_ims_stack a83_ims_stack_socket:sock_file write;
+unix_socket_connect(a83_imcb, a83_ims_ua, a83_ims_ua)
+unix_socket_connect(a83_ims_ua, a83_ims_stack, a83_ims_stack)
+
+neverallow { a83_ims_ua a83_ims_stack } dev_type:blk_file *;

@@ -1,0 +1,42 @@
+--- a/src/java/com/android/internal/telephony/SubscriptionInfoUpdater.java
++++ b/src/java/com/android/internal/telephony/SubscriptionInfoUpdater.java
+@@ -482,14 +482,17 @@
+             return iccId;
+         }
+ 
++        String cardIccId = getCardStatusIccId(UiccController.getInstance().getUiccCard(slotId));
++        if (cardIccId != null) {
++            logd("Using CardStatus ICCID for slot " + slotId);
++        }
++        return cardIccId;
++    }
++
++    static String getCardStatusIccId(UiccCard card) {
+         // Some modems report ICCID in CardStatus even when reading EF_ICCID fails.
+-        UiccCard card = UiccController.getInstance().getUiccCard(slotId);
+-        String cardIccId = card == null ? null : IccUtils.stripTrailingFs(card.getIccId());
+-        if (TextUtils.isEmpty(cardIccId) || !TextUtils.isDigitsOnly(cardIccId)) {
+-            return null;
+-        }
+-        logd("Using CardStatus ICCID for slot " + slotId);
+-        return cardIccId;
++        String iccId = card == null ? null : IccUtils.stripTrailingFs(card.getIccId());
++        return !TextUtils.isEmpty(iccId) && TextUtils.isDigitsOnly(iccId) ? iccId : null;
+     }
+ 
+     private void updateCarrierServices(int slotId, String simState) {
+--- a/src/java/com/android/internal/telephony/Phone.java
++++ b/src/java/com/android/internal/telephony/Phone.java
+@@ -1671,8 +1671,10 @@
+      * Retrieves the full serial number of the ICC (including hex digits), if applicable.
+      */
+     public String getFullIccSerialNumber() {
+-        IccRecords r = mIccRecords.get();
+-        return (r != null) ? r.getFullIccId() : null;
++        IccRecords records = mIccRecords.get();
++        String iccId = records == null ? null : records.getFullIccId();
++        return TextUtils.isEmpty(iccId) && mUiccController != null
++                ? SubscriptionInfoUpdater.getCardStatusIccId(getUiccCard()) : iccId;
+     }
+ 
+     /**

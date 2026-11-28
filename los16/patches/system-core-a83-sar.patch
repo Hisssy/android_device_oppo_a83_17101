@@ -1,0 +1,362 @@
+diff --git a/init/init.cpp b/init/init.cpp
+--- a/init/init.cpp
++++ b/init/init.cpp
+@@ -613,8 +613,37 @@
+ 
+         LOG(INFO) << "init first stage started!";
+ 
++        std::string a83_sar;
++        if (access("/a83-sar", F_OK) == 0) {
++            std::string fstab;
++            ReadFileToString("/a83-sar", &a83_sar);
++            a83_sar = Trim(a83_sar);
++            const bool a83_emmc = a83_sar == "pie-emmc" || a83_sar == "q-emmc";
++            const char* userdata = a83_emmc ? "/dev/block/mmcblk0p36 " : "/dev/block/mmcblk1p3 ";
++            if ((!a83_emmc && a83_sar != "pie" && a83_sar != "q") ||
++                !ReadFileToString("/fstab.a83", &fstab) ||
++                !android::base::StartsWith(fstab, userdata)) {
++                LOG(ERROR) << "A83 SAR: expected valid mode and matching storage fstab";
++                RebootSystem(ANDROID_RB_RESTART2, "recovery");
++            }
++        }
+         if (!DoFirstStageMount()) {
+             LOG(FATAL) << "Failed to mount required partitions early ...";
++        }
++        if (!a83_sar.empty() && !SwitchA83Root(a83_sar)) {
++            RebootSystem(ANDROID_RB_RESTART2, "recovery");
++        }
++
++        static constexpr uint32_t kNanosecondsPerMillisecond = 1e6;
++        uint64_t start_ms = start_time.time_since_epoch().count() / kNanosecondsPerMillisecond;
++        setenv("INIT_STARTED_AT", std::to_string(start_ms).c_str(), 1);
++
++        if (a83_sar == "q" || a83_sar == "q-emmc") {
++            const char* path = "/system/bin/init";
++            const char* args[] = {path, "selinux_setup", nullptr};
++            execv(path, const_cast<char**>(args));
++            PLOG(ERROR) << "A83 SAR: Android 10 init handoff failed";
++            RebootSystem(ANDROID_RB_RESTART2, "recovery");
+         }
+ 
+         SetInitAvbVersionInRecovery();
+@@ -633,10 +662,6 @@
+         }
+ 
+         setenv("INIT_SECOND_STAGE", "true", 1);
+-
+-        static constexpr uint32_t kNanosecondsPerMillisecond = 1e6;
+-        uint64_t start_ms = start_time.time_since_epoch().count() / kNanosecondsPerMillisecond;
+-        setenv("INIT_STARTED_AT", std::to_string(start_ms).c_str(), 1);
+ 
+         char* path = argv[0];
+         char* args[] = { path, nullptr };
+diff --git a/init/init_first_stage.cpp b/init/init_first_stage.cpp
+--- a/init/init_first_stage.cpp
++++ b/init/init_first_stage.cpp
+@@ -16,23 +16,32 @@
+ 
+ #include "init_first_stage.h"
+ 
++#include <fcntl.h>
+ #include <stdlib.h>
++#include <sys/mount.h>
++#include <sys/stat.h>
++#include <sys/sysmacros.h>
+ #include <unistd.h>
+ 
+ #include <chrono>
++#include <cstdio>
+ #include <memory>
+ #include <set>
+ #include <string>
++#include <thread>
+ #include <vector>
+ 
+ #include <android-base/chrono_utils.h>
+ #include <android-base/file.h>
+ #include <android-base/logging.h>
+ #include <android-base/strings.h>
++#include <android-base/unique_fd.h>
++#include <cutils/android_reboot.h>
+ 
+ #include "devices.h"
+ #include "fs_mgr.h"
+ #include "fs_mgr_avb.h"
++#include "reboot.h"
+ #include "uevent.h"
+ #include "uevent_listener.h"
+ #include "util.h"
+@@ -41,6 +50,89 @@
+ 
+ namespace android {
+ namespace init {
++
++namespace {
++
++bool MakeA83BlockNode(const std::string& sys, const std::string& node) {
++    std::string value;
++    unsigned int major_num, minor_num;
++    if (!android::base::ReadFileToString(sys + "/dev", &value) ||
++        sscanf(value.c_str(), "%u:%u", &major_num, &minor_num) != 2) {
++        LOG(ERROR) << "A83 SD: could not read device numbers for " << node;
++        return false;
++    }
++    const auto dev = makedev(major_num, minor_num);
++    if (mknod(node.c_str(), S_IFBLK | 0600, dev) != 0) {
++        struct stat existing {};
++        if (errno != EEXIST || lstat(node.c_str(), &existing) != 0 ||
++            !S_ISBLK(existing.st_mode) || existing.st_rdev != dev) {
++            PLOG(ERROR) << "A83 SD: unexpected block node " << node;
++            return false;
++        }
++    }
++    return true;
++}
++
++}  // namespace
++
++static bool MountA83Emmc() {
++    using android::base::ReadFileToString;
++    constexpr char base[] = "/sys/block/mmcblk0";
++    constexpr struct {
++        const char* name;
++        const char* device;
++        const char* target;
++        unsigned long flags;
++        const char* options;
++    } partitions[] = {
++        {"system", "mmcblk0p34", "/system", MS_RDONLY | MS_NOATIME, "noload"},
++        {"vendor", "mmcblk0p38", "/vendor", MS_RDONLY | MS_NOATIME, "noload"},
++        {"userdata", "mmcblk0p36", "/data", MS_NOSUID | MS_NODEV | MS_NOATIME, nullptr},
++    };
++
++    std::string value;
++    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
++    for (;;) {
++        if (ReadFileToString(std::string(base) + "/device/type", &value) &&
++            ReadFileToString(std::string(base) + "/mmcblk0p38/uevent", &value)) {
++            break;
++        }
++        if (std::chrono::steady_clock::now() >= deadline) {
++            LOG(ERROR) << "A83 eMMC: timed out waiting for built-in partitions";
++            return false;
++        }
++        std::this_thread::sleep_for(std::chrono::milliseconds(100));
++    }
++    if (!ReadFileToString(std::string(base) + "/device/type", &value) ||
++        android::base::Trim(value) != "MMC") {
++        LOG(ERROR) << "A83 eMMC: unexpected media type";
++        return false;
++    }
++    if (mkdir("/dev/block", 0755) < 0 && errno != EEXIST) {
++        PLOG(ERROR) << "A83 eMMC: mkdir /dev/block";
++        return false;
++    }
++    for (const auto& part : partitions) {
++        std::string sys = std::string(base) + "/" + part.device;
++        std::string node = std::string("/dev/block/") + part.device;
++        if (!ReadFileToString(sys + "/uevent", &value) ||
++            ("\n" + value + "\n").find(std::string("\nPARTNAME=") + part.name + "\n") ==
++                std::string::npos ||
++            !MakeA83BlockNode(sys, node)) {
++            LOG(ERROR) << "A83 eMMC: unexpected partition identity for " << node;
++            return false;
++        }
++    }
++    for (const auto& part : partitions) {
++        std::string node = std::string("/dev/block/") + part.device;
++        if (mount(node.c_str(), part.target, "ext4", part.flags, part.options) != 0) {
++            PLOG(ERROR) << "A83 eMMC: mount failed for " << part.target;
++            return false;
++        }
++        LOG(INFO) << "A83 eMMC: mounted " << node << " on " << part.target;
++    }
++    return true;
++}
+ 
+ // Class Declarations
+ // ------------------
+@@ -473,10 +565,107 @@
+     return true;
+ }
+ 
++namespace {
++
++// The prototype uses the card initialized in run 241. Recheck its layout
++// before any mount so a changed block device cannot select an eMMC partition.
++bool MountA83Sd() {
++    using android::base::ReadFileToString;
++    using android::base::Trim;
++    constexpr char parent[] = "/sys/block/mmcblk1";
++    constexpr char disk[] = "/dev/block/mmcblk1";
++    constexpr char cid[] = "00343253443136472000000f5b01a171";
++
++    std::string value;
++    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
++    for (;;) {
++        if (ReadFileToString(std::string(parent) + "/device/cid", &value) &&
++            ReadFileToString(std::string(parent) + "/mmcblk1p3/dev", &value)) {
++            break;
++        }
++        if (std::chrono::steady_clock::now() >= deadline) {
++            LOG(ERROR) << "A83 SD: timed out waiting for card and partitions";
++            return false;
++        }
++        std::this_thread::sleep_for(std::chrono::milliseconds(100));
++    }
++    const auto matches = [&](const std::string& path, const char* expected) {
++        return ReadFileToString(path, &value) && Trim(value) == expected;
++    };
++    if (!matches(std::string(parent) + "/device/type", "SD") ||
++        !matches(std::string(parent) + "/device/cid", cid) ||
++        !matches(std::string(parent) + "/size", "122138624") ||
++        !matches(std::string(parent) + "/queue/logical_block_size", "512")) {
++        LOG(ERROR) << "A83 SD: unexpected media type, CID, or capacity";
++        return false;
++    }
++    if (mkdir("/dev/block", 0755) < 0 && errno != EEXIST) {
++        PLOG(ERROR) << "A83 SD: mkdir /dev/block";
++        return false;
++    }
++    if (!MakeA83BlockNode(parent, disk)) return false;
++    android::base::unique_fd sd(open(disk, O_RDONLY | O_CLOEXEC));
++    unsigned char mbr[512];
++    if (sd < 0 || TEMP_FAILURE_RETRY(pread(sd.get(), mbr, sizeof(mbr), 0)) != static_cast<ssize_t>(sizeof(mbr)) ||
++        mbr[440] != 0x01 || mbr[441] != 0x71 || mbr[442] != 0x31 || mbr[443] != 0xa8 ||
++        mbr[510] != 0x55 || mbr[511] != 0xaa) {
++        LOG(ERROR) << "A83 SD: expected MBR a8317101";
++        return false;
++    }
++    constexpr struct {
++        const char* suffix;
++        const char* start;
++        const char* size;
++        const char* target;
++        unsigned long flags;
++        const char* options;
++    } partitions[] = {
++        {"p1", "2048", "12582912", "/system", MS_RDONLY | MS_NOATIME, "noload"},
++        {"p2", "12584960", "4194304", "/vendor", MS_RDONLY | MS_NOATIME, "noload"},
++        {"p3", "16779264", "105359360", "/data", MS_NOSUID | MS_NODEV | MS_NOATIME, nullptr},
++    };
++    for (const auto& part : partitions) {
++        std::string sys = std::string(parent) + "/mmcblk1" + part.suffix;
++        std::string node = std::string(disk) + part.suffix;
++        if (!matches(sys + "/start", part.start) || !matches(sys + "/size", part.size) ||
++            !MakeA83BlockNode(sys, node)) {
++            LOG(ERROR) << "A83 SD: unexpected partition geometry for " << node;
++            return false;
++        }
++    }
++    LOG(INFO) << "A83 SD: selected card " << cid << " MBR a8317101";
++    for (const auto& part : partitions) {
++        std::string node = std::string(disk) + part.suffix;
++        if (mount(node.c_str(), part.target, "ext4", part.flags, part.options) != 0) {
++            PLOG(ERROR) << "A83 SD: mount failed for " << part.target;
++            return false;
++        }
++        LOG(INFO) << "A83 SD: mounted " << node << " on " << part.target;
++    }
++    return true;
++}
++
++}  // namespace
++
+ // Public functions
+ // ----------------
+ // Mounts partitions specified by fstab in device tree.
+ bool DoFirstStageMount() {
++    if (access("/fstab.a83", F_OK) == 0 || access("/fstab.a83_sd", F_OK) == 0) {
++        std::string fstab;
++        if (access("/fstab.a83", F_OK) != 0) {
++            if (MountA83Sd()) return true;
++        } else if (android::base::ReadFileToString("/fstab.a83", &fstab)) {
++            if (android::base::StartsWith(fstab, "/dev/block/mmcblk0p36 ")) {
++                if (MountA83Emmc()) return true;
++            } else if (android::base::StartsWith(fstab, "/dev/block/mmcblk1p3 ")) {
++                if (MountA83Sd()) return true;
++            }
++        }
++        LOG(ERROR) << "A83: first-stage mount failed, restarting into recovery";
++        RebootSystem(ANDROID_RB_RESTART2, "recovery");
++    }
++
+     // Skips first stage mount if we're in recovery mode.
+     if (IsRecoveryMode()) {
+         LOG(INFO) << "First stage mount skipped (recovery mode)";
+@@ -528,5 +717,58 @@
+     setenv("INIT_AVB_VERSION", avb_handle->avb_version().c_str(), 1);
+ }
+ 
++bool SwitchA83Root(const std::string& sar) {
++    const std::string root = "/system";
++    const bool android_q = sar == "q" || sar == "q-emmc";
++    const char* entry = android_q ? "/system/bin/init" : "/init";
++    if (access((root + entry).c_str(), X_OK) != 0 ||
++        access((root + "/system/bin").c_str(), X_OK) != 0) {
++        PLOG(ERROR) << "A83 SAR: expected init and system/bin in system image";
++        return false;
++    }
++    // These are the top-level mounts made by Pie init before DoFirstStageMount.
++    // MS_MOVE also preserves their children, including devpts and selinuxfs.
++    for (const char* path : {"/dev", "/proc", "/sys", "/mnt", "/vendor", "/data"}) {
++        struct stat info {};
++        if (lstat((root + path).c_str(), &info) != 0 || !S_ISDIR(info.st_mode)) {
++            LOG(ERROR) << "A83 SAR: missing mount directory " << path;
++            return false;
++        }
++    }
++    for (const char* path : {"/dev", "/proc", "/sys", "/mnt", "/vendor", "/data"}) {
++        if (mount(path, (root + path).c_str(), nullptr, MS_MOVE, nullptr) != 0) {
++            PLOG(ERROR) << "A83 SAR: moving mount " << path;
++            return false;
++        }
++    }
++    if (chdir(root.c_str()) != 0 || mount(".", "/", nullptr, MS_MOVE, nullptr) != 0 ||
++        chroot(".") != 0 || chdir("/") != 0) {
++        PLOG(ERROR) << "A83 SAR: switching root";
++        return false;
++    }
++    if (android_q) {
++        // Android 10's selinux_setup expects these from its first-stage init.
++        constexpr unsigned long flags = MS_NOEXEC | MS_NOSUID | MS_NODEV;
++        if (mknod("/dev/null", S_IFCHR | 0666, makedev(1, 3)) != 0 ||
++            mknod("/dev/ptmx", S_IFCHR | 0666, makedev(5, 2)) != 0 ||
++            mount("tmpfs", "/apex", "tmpfs", flags, "mode=0755") != 0 ||
++            mount("tmpfs", "/debug_ramdisk", "tmpfs", flags, "mode=0755") != 0) {
++            PLOG(ERROR) << "A83 SAR: Android 10 early filesystems";
++            return false;
++        }
++        // Keep Android 9's data out of the Android 10 environment.
++        const char* data = "/data/.a83-los17-data";
++        struct stat info {};
++        if (lstat(data, &info) != 0 || !S_ISDIR(info.st_mode) ||
++            mount(data, "/data", nullptr, MS_BIND, nullptr) != 0) {
++            LOG(ERROR) << "A83 SAR: missing or unmountable Android 10 data directory";
++            return false;
++        }
++    }
++    const char* storage = sar == "pie-emmc" || sar == "q-emmc" ? "eMMC" : "SD";
++    LOG(INFO) << "A83 SAR: switched root to " << storage << " system (" << sar << ")";
++    return true;
++}
++
+ }  // namespace init
+ }  // namespace android
+diff --git a/init/init_first_stage.h b/init/init_first_stage.h
+--- a/init/init_first_stage.h
++++ b/init/init_first_stage.h
+@@ -17,10 +17,13 @@
+ #ifndef _INIT_FIRST_STAGE_H
+ #define _INIT_FIRST_STAGE_H
+ 
++#include <string>
++
+ namespace android {
+ namespace init {
+ 
+ bool DoFirstStageMount();
++bool SwitchA83Root(const std::string& sar);
+ void SetInitAvbVersionInRecovery();
+ 
+ }  // namespace init

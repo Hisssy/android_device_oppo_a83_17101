@@ -1,0 +1,40 @@
+persist.mtk.wcn.combo.chipid u:object_r:a83_wmt_prop:s0
+service.wcn.driver.ready u:object_r:a83_wmt_prop:s0
+persist.mtk.wcn.coredump.type u:object_r:a83_wmt_prop:s0
+persist.mtk.wcn.coredump.mode u:object_r:a83_wmt_prop:s0
+persist.has.pseudo.sensors u:object_r:a83_sensor_prop:s0
+vendor.service.nvram_init u:object_r:a83_nvram_prop:s0
+vendor.a83.md1_trial u:object_r:a83_md1_trial_prop:s0
+vendor.a83.radio_trial u:object_r:a83_md1_trial_prop:s0
+persist.vendor.a83.radio_start u:object_r:a83_md1_trial_prop:s0
+vendor.a83.radio_ready u:object_r:a83_radio_ready_prop:s0
+vendor.ril.mtk u:object_r:a83_mux_ready_prop:s0 exact bool
+ctl.stop$vendor.ril-daemon-mtk u:object_r:a83_ccci_radio_ctl_prop:s0 exact string
+ctl.stop$vendor.gsm0710muxd u:object_r:a83_ccci_radio_ctl_prop:s0 exact string
+ctl.start$vendor.gsm0710muxd u:object_r:a83_ccci_radio_ctl_prop:s0 exact string
+ro.vendor.md_mims_support u:object_r:a83_ril_state_prop:s0 exact string
+ro.vendor.mtk_protocol1_rat_config u:object_r:a83_radio_capability_prop:s0 exact string
+ro.vendor.md_auto_setup_ims u:object_r:a83_ims_prop:s0 exact bool
+ro.vendor.a83.ims_network_bridge u:object_r:a83_ims_prop:s0 exact bool
+ro.vendor.md_prop_ver u:object_r:a83_ims_prop:s0 exact int
+persist.vendor.ims_support u:object_r:a83_ims_prop:s0 exact bool
+persist.vendor.volte_support u:object_r:a83_ims_prop:s0 exact bool
+persist.vendor.vilte_support u:object_r:a83_ims_prop:s0 exact bool
+persist.vendor.mims_support u:object_r:a83_ims_prop:s0 exact int
+persist.vendor.mtk_dynamic_ims_switch u:object_r:a83_ims_prop:s0 exact bool
+persist.vendor.mtk.volte.enable u:object_r:a83_ims_feature_prop:s0 exact int
+persist.vendor.mtk.vilte.enable u:object_r:a83_ims_feature_prop:s0 exact int
+persist.vendor.mtk.wfc.enable u:object_r:a83_ims_feature_prop:s0 exact int
+vendor.gsm.project.baseband u:object_r:a83_ril_state_prop:s0 exact string
+vendor.gsm.ril.ct3g u:object_r:a83_ril_state_prop:s0 exact string
+vendor.gsm.ril.ct3g.2 u:object_r:a83_ril_state_prop:s0 exact string
+vendor.gsm.ril.eboot u:object_r:a83_ril_state_prop:s0 exact string
+vendor.gsm.ril.fulluicctype u:object_r:a83_ril_state_prop:s0 exact string
+vendor.gsm.ril.fulluicctype.2 u:object_r:a83_ril_state_prop:s0 exact string
+vendor.gsm.ril.uicctype u:object_r:a83_ril_state_prop:s0 exact string
+vendor.gsm.ril.uicctype.2 u:object_r:a83_ril_state_prop:s0 exact string
+vendor.ril.cdma.card.type.1 u:object_r:a83_ril_state_prop:s0 exact string
+vendor.ril.cdma.card.type.2 u:object_r:a83_ril_state_prop:s0 exact string
+vendor.ril.iccid.sim1 u:object_r:a83_ril_state_prop:s0 exact string
+vendor.ril.iccid.sim2 u:object_r:a83_ril_state_prop:s0 exact string
+vendor.ril.ipo.radiooff u:object_r:a83_ril_state_prop:s0 exact string

@@ -1,0 +1,72 @@
+--- a/service/java/com/android/server/wifi/WifiConnectivityManager.java
++++ b/service/java/com/android/server/wifi/WifiConnectivityManager.java
+@@ -163,6 +163,7 @@
+     private int mPeriodicSingleScanInterval = PERIODIC_SCAN_INTERVAL_MS;
+     private long mLastPeriodicSingleScanTimeStamp = RESET_TIME_STAMP;
+     private boolean mPnoScanStarted = false;
++    private boolean mPnoUnsupported;
+     private boolean mPeriodicScanTimerSet = false;
+     // Device configs
+     private boolean mEnableAutoJoinWhenAssociated;
+@@ -467,6 +468,14 @@
+         public void onFailure(int reason, String description) {
+             localLog("PnoScanListener onFailure:"
+                     + " reason: " + reason + " description: " + description);
++            if (!mScreenOn && mWifiState == WIFI_STATE_DISCONNECTED
++                    && reason == WifiScanner.REASON_INVALID_REQUEST
++                    && "not supported".equals(description)) {
++                mPnoUnsupported = true;
++                localLog("PNO unsupported, using periodic disconnected scans");
++                startConnectivityScan(SCAN_IMMEDIATELY);
++                return;
++            }
+ 
+             // reschedule the scan
+             if (mScanRestartCount++ < MAX_SCAN_RESTART_ALLOWED) {
+@@ -888,12 +897,18 @@
+         mLastPeriodicSingleScanTimeStamp = RESET_TIME_STAMP;
+     }
+ 
++    private boolean useDisconnectedSingleScan() {
++        return mPnoUnsupported && mWifiEnabled && mWifiConnectivityManagerEnabled
++                && mWifiState == WIFI_STATE_DISCONNECTED
++                && !mConfigManager.retrievePnoNetworkList().isEmpty();
++    }
++
+     // Periodic scan timer handler
+     private void periodicScanTimerHandler() {
+         localLog("periodicScanTimerHandler");
+ 
+-        // Schedule the next timer and start a single scan if screen is on.
+-        if (mScreenOn) {
++        // Continue disconnected scanning when the driver has no PNO support.
++        if (mScreenOn || useDisconnectedSingleScan()) {
+             startPeriodicSingleScan();
+         }
+     }
+@@ -1078,12 +1093,10 @@
+             return;
+         }
+ 
+-        if (mScreenOn) {
++        if (mScreenOn || useDisconnectedSingleScan()) {
+             startPeriodicScan(scanImmediately);
+-        } else {
+-            if (mWifiState == WIFI_STATE_DISCONNECTED && !mPnoScanStarted) {
+-                startDisconnectedPnoScan();
+-            }
++        } else if (mWifiState == WIFI_STATE_DISCONNECTED && !mPnoScanStarted) {
++            startDisconnectedPnoScan();
+         }
+ 
+     }
+@@ -1423,6 +1436,9 @@
+         localLog("Set WiFi " + (enable ? "enabled" : "disabled"));
+ 
+         mWifiEnabled = enable;
++        if (!enable) {
++            mPnoUnsupported = false;
++        }
+         updateRunningState();
+ 
+     }

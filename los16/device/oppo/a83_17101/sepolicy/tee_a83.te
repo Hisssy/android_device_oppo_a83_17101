@@ -1,0 +1,7 @@
+type a83_tee_data_file, file_type, data_file_type;
+
+allow tee a83_tee_data_file:dir create_dir_perms;
+allow tee a83_tee_data_file:file create_file_perms;
+allow tee self:unix_stream_socket create_stream_socket_perms;
+allow hal_gatekeeper_default tee:unix_stream_socket connectto;
+allow hal_keymaster_default tee:unix_stream_socket connectto;

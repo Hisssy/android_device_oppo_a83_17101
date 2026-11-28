@@ -1,0 +1,28 @@
+on post-fs-data
+    mkdir /data/vendor/wifi 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+
+service a83.wmt_loader /vendor/bin/wmt_loader
+    class core
+    user root
+    group system
+    oneshot
+
+service a83.wmt_launcher /vendor/bin/wmt_launcher -p /vendor/firmware/
+    class core
+    user system
+    group system
+
+service vendor.wifi_hal_legacy /vendor/bin/hw/android.hardware.wifi@1.0-service-mediatek
+    class hal
+    user wifi
+    group wifi
+    capabilities NET_ADMIN NET_RAW
+
+service wpa_supplicant /vendor/bin/hw/wpa_supplicant -Dnl80211 -O/data/vendor/wifi/wpa/sockets -g@android:wpa_wlan0
+    class main
+    socket wpa_wlan0 dgram 660 wifi wifi
+    group system wifi inet
+    disabled
+    oneshot

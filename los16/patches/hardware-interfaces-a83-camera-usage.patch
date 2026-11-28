@@ -1,0 +1,75 @@
+diff --git a/camera/device/3.2/default/convert.cpp b/camera/device/3.2/default/convert.cpp
+index d878deb..eb14a88 100644
+--- a/camera/device/3.2/default/convert.cpp
++++ b/camera/device/3.2/default/convert.cpp
+@@ -16,6 +16,8 @@
+ 
+ #define LOG_TAG "android.hardware.camera.device@3.2-convert-impl"
+ #include <log/log.h>
++#include <stdlib.h>
++#include <string.h>
+ 
+ #include "include/convert.h"
+ 
+@@ -77,8 +79,17 @@ void convertToHidl(const Camera3Stream* src, HalStream* dst) {
+     dst->overrideFormat = (PixelFormat) src->format;
+     dst->maxBuffers = src->max_buffers;
+     if (src->stream_type == CAMERA3_STREAM_OUTPUT) {
++        constexpr uint32_t kA40LegacyUsage = 0x04000000;
++        uint32_t usage = src->usage;
++        if (usage & kA40LegacyUsage) {
++            const char* config = getenv("LD_CONFIG_FILE");
++            if (config && strcmp(config, "/vendor/etc/ld.config.a83-camera.txt") == 0) {
++                // Pie's mapper 2.0 rejects this A.40 flag. Keep the HAL's own stream unchanged.
++                usage &= ~kA40LegacyUsage;
++            }
++        }
+         dst->consumerUsage = (BufferUsageFlags)0;
+-        dst->producerUsage = (BufferUsageFlags)src->usage;
++        dst->producerUsage = (BufferUsageFlags)usage;
+     } else if (src->stream_type == CAMERA3_STREAM_INPUT) {
+         dst->producerUsage = (BufferUsageFlags)0;
+         dst->consumerUsage = (BufferUsageFlags)src->usage;
+diff --git a/camera/device/3.3/default/convert.cpp b/camera/device/3.3/default/convert.cpp
+index dae190b..5e3e919 100644
+--- a/camera/device/3.3/default/convert.cpp
++++ b/camera/device/3.3/default/convert.cpp
+@@ -14,9 +14,6 @@
+  * limitations under the License.
+  */
+ 
+-#define LOG_TAG "android.hardware.camera.device@3.3-convert-impl"
+-#include <log/log.h>
+-
+ #include "include/convert.h"
+ 
+ namespace android {
+@@ -26,27 +23,9 @@ namespace device {
+ namespace V3_3 {
+ namespace implementation {
+ 
+-using ::android::hardware::graphics::common::V1_0::Dataspace;
+-using ::android::hardware::graphics::common::V1_0::PixelFormat;
+-using ::android::hardware::camera::device::V3_2::BufferUsageFlags;
+-
+ void convertToHidl(const Camera3Stream* src, HalStream* dst) {
+     dst->overrideDataSpace = src->data_space;
+-    dst->v3_2.id = src->mId;
+-    dst->v3_2.overrideFormat = (PixelFormat) src->format;
+-    dst->v3_2.maxBuffers = src->max_buffers;
+-    if (src->stream_type == CAMERA3_STREAM_OUTPUT) {
+-        dst->v3_2.consumerUsage = (BufferUsageFlags)0;
+-        dst->v3_2.producerUsage = (BufferUsageFlags)src->usage;
+-    } else if (src->stream_type == CAMERA3_STREAM_INPUT) {
+-        dst->v3_2.producerUsage = (BufferUsageFlags)0;
+-        dst->v3_2.consumerUsage = (BufferUsageFlags)src->usage;
+-    } else {
+-        //Should not reach here per current HIDL spec, but we might end up adding
+-        // bi-directional stream to HIDL.
+-        ALOGW("%s: Stream type %d is not currently supported!",
+-                __FUNCTION__, src->stream_type);
+-    }
++    V3_2::implementation::convertToHidl(src, &dst->v3_2);
+ }
+ 
+ void convertToHidl(const camera3_stream_configuration_t& src, HalStreamConfiguration* dst) {

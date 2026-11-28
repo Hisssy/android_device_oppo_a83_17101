@@ -1,0 +1,137 @@
+diff --git a/camera/device/3.2/default/Android.bp b/camera/device/3.2/default/Android.bp
+index 325c008..bb63ae6 100644
+--- a/camera/device/3.2/default/Android.bp
++++ b/camera/device/3.2/default/Android.bp
+@@ -2,6 +2,7 @@ cc_library_shared {
+     name: "camera.device@3.2-impl",
+     defaults: ["hidl_defaults"],
+     proprietary: true,
++    include_dirs: ["system/media/private/camera/include"],
+     srcs: ["CameraDevice.cpp",
+            "CameraDeviceSession.cpp",
+            "convert.cpp"],
+@@ -14,6 +15,7 @@ cc_library_shared {
+         "android.hardware.camera.provider@2.4",
+         "android.hardware.graphics.mapper@2.0",
+         "liblog",
++        "libdl",
+         "libhardware",
+         "libcamera_metadata",
+         "libfmq"
+diff --git a/camera/device/3.2/default/CameraDeviceSession.cpp b/camera/device/3.2/default/CameraDeviceSession.cpp
+index fd785df..046feae 100644
+--- a/camera/device/3.2/default/CameraDeviceSession.cpp
++++ b/camera/device/3.2/default/CameraDeviceSession.cpp
+@@ -15,7 +15,11 @@
+  */
+ 
+ #define LOG_TAG "CamDevSession@3.2-impl"
++#include <android/dlext.h>
+ #include <android/log.h>
++#include <dlfcn.h>
++#include <stdlib.h>
++#include <string.h>
+ 
+ #include <set>
+ #include <cutils/properties.h>
+@@ -23,6 +27,10 @@
+ #include <hardware/gralloc.h>
+ #include <hardware/gralloc1.h>
+ #include "CameraDeviceSession.h"
++#include <camera_metadata_hidden.h>
++
++extern "C" __attribute__((weak)) struct android_namespace_t*
++android_get_exported_namespace(const char* name);
+ 
+ namespace android {
+ namespace hardware {
+@@ -1393,14 +1401,35 @@ status_t CameraDeviceSession::constructCaptureResult(CaptureResult& result,
+ 
+     result.outputBuffers.resize(numOutputBufs);
+     for (size_t i = 0; i < numOutputBufs; i++) {
++        const auto& output = hal_result->output_buffers[i];
++        int releaseFence = output.release_fence;
++        if (output.status == CAMERA3_BUFFER_STATUS_OK && output.buffer && *output.buffer &&
++                output.stream->format == HAL_PIXEL_FORMAT_BLOB &&
++                (output.stream->data_space == HAL_DATASPACE_JFIF ||
++                 output.stream->data_space == HAL_DATASPACE_V0_JFIF)) {
++            using NormalizeJpeg = void (*)(buffer_handle_t, int*);
++            static const NormalizeJpeg normalizeJpeg = []() -> NormalizeJpeg {
++                auto* legacy = android_get_exported_namespace != nullptr
++                        ? android_get_exported_namespace("a83_camera") : nullptr;
++                if (!legacy) return nullptr;
++                const android_dlextinfo ext = {
++                    .flags = ANDROID_DLEXT_USE_NAMESPACE,
++                    .library_namespace = legacy,
++                };
++                void* shim = android_dlopen_ext("liba83alloc.so", RTLD_NOW | RTLD_LOCAL, &ext);
++                return shim ? reinterpret_cast<NormalizeJpeg>(
++                        dlsym(shim, "a83_normalize_jpeg")) : nullptr;
++            }();
++            if (normalizeJpeg) normalizeJpeg(*output.buffer, &releaseFence);
++        }
+         result.outputBuffers[i].streamId =
+-                static_cast<Camera3Stream*>(hal_result->output_buffers[i].stream)->mId;
++                static_cast<Camera3Stream*>(output.stream)->mId;
+         result.outputBuffers[i].buffer = nullptr;
+-        result.outputBuffers[i].status = (BufferStatus) hal_result->output_buffers[i].status;
++        result.outputBuffers[i].status = (BufferStatus) output.status;
+         // skip acquire fence since it's of no use to camera service
+-        if (hal_result->output_buffers[i].release_fence != -1) {
++        if (releaseFence != -1) {
+             native_handle_t* handle = native_handle_create(/*numFds*/1, /*numInts*/0);
+-            handle->data[0] = hal_result->output_buffers[i].release_fence;
++            handle->data[0] = releaseFence;
+             result.outputBuffers[i].releaseFence = handle;
+         } else {
+             result.outputBuffers[i].releaseFence = nullptr;
+@@ -1438,10 +1467,47 @@ void CameraDeviceSession::sShrinkCaptureResult(
+         std::vector<::android::hardware::camera::common::V1_0::helper::CameraMetadata>* mds,
+         std::vector<const camera_metadata_t*>* physCamMdArray,
+         bool handlePhysCam) {
+-    *dst = *src;
++    if (handlePhysCam) {
++        *dst = *src;
++    } else {
++        // Older camera HALs allocate only the result prefix, without physical camera metadata.
++        *dst = {};
++        dst->frame_number = src->frame_number;
++        dst->result = src->result;
++        dst->num_output_buffers = src->num_output_buffers;
++        dst->output_buffers = src->output_buffers;
++        dst->input_buffer = src->input_buffer;
++        dst->partial_result = src->partial_result;
++    }
+     // Reserve maximum number of entries to avoid metadata re-allocation.
+     mds->reserve(1 + (handlePhysCam ? src->num_physcam_metadata : 0));
+-    if (sShouldShrink(src->result)) {
++    // The 36-byte A.40 header has no vendor ID. Pie otherwise reads the first
++    // entry's count and data offset as its vendor ID.
++    constexpr uint32_t kA40HeaderSize = 36;
++    constexpr uint32_t kA40EntrySize = 16;
++    constexpr uint32_t kEntriesStartField = 20;
++    const char* config = getenv("LD_CONFIG_FILE");
++    uint32_t entriesStart = 0;
++    if (src->result && config && strcmp(config, "/vendor/etc/ld.config.a83-camera.txt") == 0 &&
++            get_camera_metadata_size(src->result) >= kA40HeaderSize) {
++        memcpy(&entriesStart, reinterpret_cast<const uint8_t*>(src->result) + kEntriesStartField,
++                sizeof(entriesStart));
++    }
++    if (entriesStart == kA40HeaderSize) {
++        dst->result = nullptr;
++        camera_metadata_t* metadata = nullptr;
++        if (get_camera_metadata_entry_count(src->result) == 0) {
++            // A metadata-only final result still needs a valid Pie header when it has no entries.
++            metadata = allocate_camera_metadata(0, 0);
++        } else if (get_camera_metadata_size(src->result) >= kA40HeaderSize + kA40EntrySize) {
++            metadata = sCreateCompactCopy(src->result);
++        }
++        if (metadata) {
++            set_camera_metadata_vendor_id(metadata, CAMERA_METADATA_INVALID_VENDOR_ID);
++            mds->emplace_back(metadata);
++            dst->result = mds->back().getAndLock();
++        }
++    } else if (sShouldShrink(src->result)) {
+         mds->emplace_back(sCreateCompactCopy(src->result));
+         dst->result = mds->back().getAndLock();
+     }

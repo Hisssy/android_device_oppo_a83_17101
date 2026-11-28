@@ -1,0 +1,33 @@
+type a83_sensor_sysfs, fs_type, sysfs_type;
+type a83_sensor_prop, property_type;
+type a83_sensor_board_proc, fs_type, proc_type;
+
+get_prop(hal_sensors_default, a83_sensor_prop)
+allow hal_sensors_default proc:dir search;
+allow hal_sensors_default a83_sensor_board_proc:file r_file_perms;
+allow hal_sensors_default input_device:dir r_dir_perms;
+allow hal_sensors_default sensors_device:chr_file r_file_perms;
+allow { system_server inputflinger } sensors_device:chr_file rw_file_perms;
+
+allow hal_sensors_default sysfs:dir search;
+allow hal_sensors_default sysfs:lnk_file read;
+r_dir_file(hal_sensors_default, a83_sensor_sysfs)
+allow hal_sensors_default a83_sensor_sysfs:file w_file_perms;
+
+type a83_akmd, domain;
+type a83_akmd_exec, exec_type, vendor_file_type, file_type;
+type a83_akmd_device, dev_type;
+type a83_akmd_data_file, file_type, data_file_type;
+init_daemon_domain(a83_akmd)
+
+allow a83_akmd input_device:dir r_dir_perms;
+allow a83_akmd sensors_device:chr_file r_file_perms;
+allow a83_akmd a83_akmd_device:chr_file rw_file_perms;
+allow a83_akmd a83_akmd_data_file:dir create_dir_perms;
+allow a83_akmd a83_akmd_data_file:file create_file_perms;
+
+type a83_psensord, domain;
+type a83_psensord_exec, exec_type, vendor_file_type, file_type;
+type a83_proximity_device, dev_type;
+init_daemon_domain(a83_psensord)
+allow a83_psensord a83_proximity_device:chr_file rw_file_perms;

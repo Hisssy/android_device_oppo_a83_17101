@@ -1,0 +1,30 @@
+diff --git a/init/devices.cpp b/init/devices.cpp
+index ada1e28..136a75a 100644
+--- a/init/devices.cpp
++++ b/init/devices.cpp
+@@ -23,6 +23,7 @@
+ 
+ #include <memory>
+ 
++#include <android-base/file.h>
+ #include <android-base/logging.h>
+ #include <android-base/stringprintf.h>
+ #include <android-base/strings.h>
+@@ -396,6 +397,17 @@ void DeviceHandler::HandleDeviceEvent(const Uevent& uevent) {
+                    std::find(subsystems_.cbegin(), subsystems_.cend(), uevent.subsystem);
+                subsystem != subsystems_.cend()) {
+         devpath = subsystem->ParseDevPath(uevent);
++        // Give the A83 sensor nodes stable labels without exposing other input devices.
++        if (uevent.subsystem == "input" && StartsWith(devpath, "/dev/input/event")) {
++            std::string name;
++            if (android::base::ReadFileToString("/sys" + Dirname(uevent.path) + "/name", &name)) {
++                name = android::base::Trim(name);
++                if (name == "m_acc_input" || name == "m_alsps_input" ||
++                    name == "m_mag_input" || name == "m_step_c_input") {
++                    links.emplace_back("/dev/a83-sensors/" + name);
++                }
++            }
++        }
+     } else if (uevent.subsystem == "usb") {
+         if (!uevent.device_name.empty()) {
+             devpath = "/dev/" + uevent.device_name;

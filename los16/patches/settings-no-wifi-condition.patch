@@ -1,0 +1,20 @@
+--- a/src/com/android/settings/dashboard/conditional/ConditionManager.java
++++ b/src/com/android/settings/dashboard/conditional/ConditionManager.java
+@@ -16,6 +16,7 @@
+ package com.android.settings.dashboard.conditional;
+ 
+ import android.content.Context;
++import android.net.wifi.WifiManager;
+ import android.os.AsyncTask;
+ import android.os.PersistableBundle;
+ import android.util.Log;
+@@ -173,7 +174,8 @@
+         if (AirplaneModeCondition.class == clz) {
+             return new AirplaneModeCondition(this);
+         } else if (HotspotCondition.class == clz) {
+-            return new HotspotCondition(this);
++            return getContext().getSystemService(WifiManager.class) == null
++                    ? null : new HotspotCondition(this);
+         } else if (DndCondition.class == clz) {
+             return new DndCondition(this);
+         } else if (BatterySaverCondition.class == clz) {

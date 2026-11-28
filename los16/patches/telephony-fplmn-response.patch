@@ -1,0 +1,45 @@
+diff --git a/src/java/com/android/internal/telephony/uicc/SIMRecords.java b/src/java/com/android/internal/telephony/uicc/SIMRecords.java
+index 1075146..dc9a430 100755
+--- a/src/java/com/android/internal/telephony/uicc/SIMRecords.java
++++ b/src/java/com/android/internal/telephony/uicc/SIMRecords.java
+@@ -1321,30 +1321,31 @@ public class SIMRecords extends IccRecords {
+                     }
+                     break;
+ 
+-                case EVENT_GET_FPLMN_DONE:
+-                    isRecordLoadResponse = true;
++                case EVENT_GET_FPLMN_DONE: {
++                    final boolean sendResponse = msg.arg1 == HANDLER_ACTION_SEND_RESPONSE;
++                    isRecordLoadResponse = !sendResponse;
+                     ar = (AsyncResult) msg.obj;
+                     data = (byte[]) ar.result;
+-                    if (ar.exception != null || data == null) {
++                    final boolean readSucceeded = ar.exception == null && data != null;
++                    if (!readSucceeded) {
+                         loge("Failed getting Forbidden PLMNs: " + ar.exception);
+-                        break;
+                     } else {
+                         mFplmns = parseBcdPlmnList(data, "Forbidden");
+                     }
+-                    if (msg.arg1 == HANDLER_ACTION_SEND_RESPONSE) {
++                    if (sendResponse) {
+                         if (VDBG) logv("getForbiddenPlmns(): send async response");
+-                        isRecordLoadResponse = false;
+                         Message response = retrievePendingResponseMessage(msg.arg2);
+                         if (response != null) {
+-                            AsyncResult.forMessage(
+-                                    response, Arrays.copyOf(mFplmns, mFplmns.length), null);
++                            String[] result = readSucceeded && mFplmns != null
++                                    ? Arrays.copyOf(mFplmns, mFplmns.length) : null;
++                            AsyncResult.forMessage(response, result, ar.exception);
+                             response.sendToTarget();
+                         } else {
+                             loge("Failed to retrieve a response message for FPLMN");
+-                            break;
+                         }
+                     }
+                     break;
++                }
+ 
+                 default:
+                     super.handleMessage(msg);   // IccRecords handles generic record load responses

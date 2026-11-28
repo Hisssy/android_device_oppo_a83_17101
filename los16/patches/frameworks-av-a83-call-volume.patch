@@ -1,0 +1,43 @@
+diff --git a/services/audiopolicy/Android.mk b/services/audiopolicy/Android.mk
+index d29cae1..7540ee7 100644
+--- a/services/audiopolicy/Android.mk
++++ b/services/audiopolicy/Android.mk
+@@ -94,6 +94,10 @@ LOCAL_MULTILIB := $(AUDIOSERVER_MULTILIB)
+ 
+ LOCAL_MODULE:= libaudiopolicymanagerdefault
+ 
++ifeq ($(TARGET_DEVICE),a83_17101)
++LOCAL_CFLAGS += -DA83_MTK_CALL_VOLUME
++endif
++
+ include $(BUILD_SHARED_LIBRARY)
+ 
+ ifneq ($(USE_CUSTOM_AUDIO_POLICY), 1)
+diff --git a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+index e6ad5b5..846b44e 100644
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+@@ -5669,7 +5669,22 @@ status_t AudioPolicyManager::checkAndSetVolume(audio_stream_type_t stream,
+         float voiceVolume;
+         // Force voice volume to max for bluetooth SCO as volume is managed by the headset
+         if (stream == AUDIO_STREAM_VOICE_CALL) {
+-            voiceVolume = (float)index/(float)mVolumeCurves->getVolumeIndexMax(stream);
++            const int maxIndex = mVolumeCurves->getVolumeIndexMax(stream);
++            voiceVolume = (float)index/(float)maxIndex;
++#ifdef A83_MTK_CALL_VOLUME
++            if (mEngine->getPhoneState() == AUDIO_MODE_IN_CALL && outputDesc == mPrimaryOutput &&
++                    (device == AUDIO_DEVICE_OUT_EARPIECE || device == AUDIO_DEVICE_OUT_SPEAKER) &&
++                    maxIndex > 0) {
++                // The MTK primary stream uses an independent 0–7 speech gain index.
++                constexpr int kMtkCallVolumeMax = 7;
++                AudioParameter params;
++                params.addInt(String8("volumeStreamType"), stream);
++                params.addInt(String8("volumeDevice"), device);
++                params.addInt(String8("volumeIndex"),
++                              (index * kMtkCallVolumeMax + maxIndex / 2) / maxIndex);
++                mpClientInterface->setParameters(outputDesc->mIoHandle, params.toString(), delayMs);
++            }
++#endif
+         } else {
+             voiceVolume = 1.0;
+         }

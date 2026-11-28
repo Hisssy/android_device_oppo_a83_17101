@@ -1,0 +1,1 @@
+/dev/block/mmcblk1p3 /data ext4 nosuid,nodev,noatime wait

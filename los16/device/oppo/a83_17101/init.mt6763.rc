@@ -1,0 +1,44 @@
+import /init.a83.usb.rc
+
+on fs && property:ro.boot.opt_ps1_rat=*
+    setprop ro.vendor.mtk_protocol1_rat_config ${ro.boot.opt_ps1_rat}
+
+on fs
+    mkdir /dev/usb-ffs 0770 shell shell
+    mkdir /dev/usb-ffs/adb 0770 shell shell
+    setprop sys.usb.ffs.aio_compat 1
+    setprop ro.crypto.state unencrypted
+    trigger nonencrypted
+
+on post-fs-data && property:ro.a83.gatekeeper=1
+    mkdir /data/vendor/a83-tee 0700 system system
+    mkdir /data/vendor/a83-tee/auth 0700 system system
+    mkdir /data/vendor/a83-tee/registry 0700 system system
+    start a83.mobicore
+
+on post-fs-data
+    restorecon /data/nvram/APCFG/APRDEB/WIFI
+    mkdir /data/vendor/modem 0770 root radio
+    mkdir /data/vendor/modem/nvdata 0770 radio radio
+    mkdir /data/vendor/modem/protect_f 0770 radio radio
+    mkdir /data/vendor/modem/protect_s 0770 radio radio
+    mkdir /data/vendor/modem/nvdata/md 0770 radio radio
+    mkdir /data/vendor/modem/protect_f/md 0770 radio radio
+    mkdir /data/vendor/modem/protect_s/md 0770 radio radio
+    mkdir /data/vendor/ccci_cfg 0770 system radio
+    restorecon /data/vendor/modem
+    # The SD working trees can be replaced in recovery without changing the parent inode.
+    restorecon_recursive /data/vendor/modem/nvdata /data/vendor/modem/protect_f /data/vendor/modem/protect_s
+    # Recovery can add this record beneath an already labeled directory.
+    restorecon /data/vendor/modem/protect_f/md/LD40_001
+    mkdir /mnt/vendor/nvdata 0700 root root
+    mkdir /mnt/vendor/protect_f 0700 root root
+    mkdir /mnt/vendor/protect_s 0700 root root
+    mount none /data/vendor/modem/nvdata /mnt/vendor/nvdata bind
+    mount none /data/vendor/modem/protect_f /mnt/vendor/protect_f bind
+    mount none /data/vendor/modem/protect_s /mnt/vendor/protect_s bind
+    chown system radio /sys/kernel/ccci/boot
+
+# The audio HAL waits for NVRAM while Android is starting.
+on post-fs-data && property:ro.vendor.a83.ims_network_bridge=1 && property:ro.debuggable=1
+    start nvram_daemon

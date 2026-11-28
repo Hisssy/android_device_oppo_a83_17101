@@ -1,0 +1,13 @@
+diff --git a/src/java/com/android/internal/telephony/NetworkScanRequestTracker.java b/src/java/com/android/internal/telephony/NetworkScanRequestTracker.java
+index 2f416cc..ec6b85e 100644
+--- a/src/java/com/android/internal/telephony/NetworkScanRequestTracker.java
++++ b/src/java/com/android/internal/telephony/NetworkScanRequestTracker.java
+@@ -321,7 +321,7 @@ public final class NetworkScanRequestTracker {
+                 Log.e(TAG, "CMD_START_NETWORK_SCAN: nsri is null");
+                 return;
+             }
+-            if (!isValidScan(nsri)) {
++            if (nsri.mPhone == null || !isValidScan(nsri)) {
+                 notifyMessenger(nsri, TelephonyScanManager.CALLBACK_SCAN_ERROR,
+                         NetworkScan.ERROR_INVALID_SCAN, null);
+                 return;

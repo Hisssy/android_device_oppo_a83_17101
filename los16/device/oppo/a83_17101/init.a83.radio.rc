@@ -1,0 +1,80 @@
+on post-fs-data
+    mkdir /dev/radio 0770 radio radio
+    mkdir /data/vendor/radio 0771 radio radio
+
+# Enable on normal boots after this device's modem data has been provisioned.
+on property:sys.boot_completed=1 && property:persist.vendor.a83.radio_start=1
+    setprop vendor.a83.md1_trial 1
+    setprop vendor.a83.radio_trial 1
+
+on property:vendor.a83.radio_trial=1 && property:vendor.a83.md1_trial=1 && property:init.svc.ccci_mdinit=running && property:ro.debuggable=1 && property:sys.boot_completed=1
+    start vendor.a83-radio-ready
+
+on property:vendor.a83.radio_ready=1 && property:vendor.a83.radio_trial=1 && property:vendor.a83.md1_trial=1
+    start volte_imsm_93
+    start vendor.gsm0710muxd
+
+# Keep the modem transport running while the RIL process is held for diagnostics.
+on property:vendor.a83.radio_trial=links
+    stop vendor.ril-daemon-mtk
+
+on property:vendor.a83.radio_trial=links && property:vendor.a83.md1_trial=1 && property:init.svc.ccci_mdinit=running && property:ro.debuggable=1 && property:sys.boot_completed=1
+    start vendor.a83-radio-ready
+
+on property:vendor.a83.radio_ready=1 && property:vendor.a83.radio_trial=links && property:vendor.a83.md1_trial=1
+    start volte_imsm_93
+    start vendor.gsm0710muxd
+
+on property:vendor.ril.mtk=1 && property:vendor.a83.radio_trial=1 && property:init.svc.vendor.gsm0710muxd=running
+    start vendor.ril-daemon-mtk
+
+on property:init.svc.vendor.gsm0710muxd=stopped
+    setprop vendor.ril.mtk 0
+    stop vendor.ril-daemon-mtk
+
+# A modem reset can ask init to start mux independently of the diagnostic mode.
+on property:init.svc.vendor.gsm0710muxd=running && property:vendor.a83.radio_trial=0
+    stop vendor.gsm0710muxd
+
+on property:vendor.a83.radio_trial=0
+    stop vendor.a83-radio-ready
+    stop vendor.ril-daemon-mtk
+    stop vendor.gsm0710muxd
+    stop volte_imsm_93
+    setprop vendor.ril.mtk 0
+    setprop vendor.a83.radio_ready 0
+
+service vendor.a83-radio-ready /vendor/bin/a83_radio_ready
+    class main
+    user system
+    group radio
+    disabled
+    oneshot
+
+service volte_imsm_93 /vendor/bin/volte_imsm_93
+    class main
+    user root
+    group radio
+    capabilities CHOWN FOWNER NET_ADMIN
+    disabled
+    oneshot
+
+service vendor.gsm0710muxd /vendor/bin/gsm0710muxd -s /dev/ttyC0 -f 512 -n 8 -m basic
+    class main
+    user root
+    group radio
+    capabilities CHOWN FOWNER SETUID
+    disabled
+    oneshot
+
+service vendor.ril-daemon-mtk /vendor/bin/hw/mtkfusionrild -l libmtk-ril.so
+    class main
+    socket sap_uim_socket1 stream 660 bluetooth bluetooth
+    socket rild-oem stream 660 radio system
+    socket volte_imsvt1 stream 660 root radio
+    socket rild-atci stream 660 root radio
+    user radio
+    group radio inet misc audio log readproc wakelock system
+    capabilities BLOCK_SUSPEND NET_ADMIN NET_RAW
+    # Allow init to restart the HAL after an unexpected exit.
+    disabled

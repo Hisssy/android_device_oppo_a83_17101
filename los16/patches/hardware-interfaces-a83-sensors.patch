@@ -1,0 +1,58 @@
+diff --git a/sensors/1.0/default/Sensors.cpp b/sensors/1.0/default/Sensors.cpp
+index 1100dd6..13dc8f4 100644
+--- a/sensors/1.0/default/Sensors.cpp
++++ b/sensors/1.0/default/Sensors.cpp
+@@ -19,6 +19,7 @@
+ #include "multihal.h"
+ 
+ #include <android-base/logging.h>
++#include <android-base/properties.h>
+ 
+ #include <sys/stat.h>
+ 
+@@ -93,9 +94,12 @@ Sensors::Sensors()
+         return;
+     }
+ 
+-    // Require all the old HAL APIs to be present except for injection, which
+-    // is considered optional.
+-    CHECK_GE(getHalDeviceVersion(), SENSORS_DEVICE_API_VERSION_1_3);
++    // The pinned A83 A.40 module reports 1.0 but initializes batch and flush.
++    const int version = getHalDeviceVersion();
++    const bool a83Legacy = version == SENSORS_DEVICE_API_VERSION_1_0 &&
++            android::base::GetProperty("ro.product.device", "") == "a83_17101" &&
++            mSensorDevice->batch != nullptr && mSensorDevice->flush != nullptr;
++    CHECK(version >= SENSORS_DEVICE_API_VERSION_1_3 || a83Legacy);
+ 
+     if (getHalDeviceVersion() == SENSORS_DEVICE_API_VERSION_1_4) {
+         if (mSensorDevice->inject_sensor_data == nullptr) {
+@@ -263,7 +267,8 @@ Return<Result> Sensors::injectSensorData(const Event& event) {
+ 
+ Return<void> Sensors::registerDirectChannel(
+         const SharedMemInfo& mem, registerDirectChannel_cb _hidl_cb) {
+-    if (mSensorDevice->register_direct_channel == nullptr
++    if (getHalDeviceVersion() < SENSORS_DEVICE_API_VERSION_1_3
++            || mSensorDevice->register_direct_channel == nullptr
+             || mSensorDevice->config_direct_report == nullptr) {
+         // HAL does not support
+         _hidl_cb(Result::INVALID_OPERATION, -1);
+@@ -288,7 +293,8 @@ Return<void> Sensors::registerDirectChannel(
+ }
+ 
+ Return<Result> Sensors::unregisterDirectChannel(int32_t channelHandle) {
+-    if (mSensorDevice->register_direct_channel == nullptr
++    if (getHalDeviceVersion() < SENSORS_DEVICE_API_VERSION_1_3
++            || mSensorDevice->register_direct_channel == nullptr
+             || mSensorDevice->config_direct_report == nullptr) {
+         // HAL does not support
+         return Result::INVALID_OPERATION;
+@@ -302,7 +308,8 @@ Return<Result> Sensors::unregisterDirectChannel(int32_t channelHandle) {
+ Return<void> Sensors::configDirectReport(
+         int32_t sensorHandle, int32_t channelHandle, RateLevel rate,
+         configDirectReport_cb _hidl_cb) {
+-    if (mSensorDevice->register_direct_channel == nullptr
++    if (getHalDeviceVersion() < SENSORS_DEVICE_API_VERSION_1_3
++            || mSensorDevice->register_direct_channel == nullptr
+             || mSensorDevice->config_direct_report == nullptr) {
+         // HAL does not support
+         _hidl_cb(Result::INVALID_OPERATION, -1);

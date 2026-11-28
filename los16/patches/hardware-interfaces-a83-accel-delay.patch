@@ -1,0 +1,38 @@
+--- a/sensors/1.0/default/Sensors.cpp
++++ b/sensors/1.0/default/Sensors.cpp
+@@ -14,6 +14,10 @@
+  * limitations under the License.
+  */
+ 
++#include <android-base/file.h>
++#include <android-base/unique_fd.h>
++#include <fcntl.h>
++
+ #include "Sensors.h"
+ #include "convert.h"
+ #include "multihal.h"
+@@ -239,6 +243,24 @@
+         int32_t sensor_handle,
+         int64_t sampling_period_ns,
+         int64_t max_report_latency_ns) {
++    // The A83 1.0 HAL toggles legacy batch mode instead of setting a
++    // sampling period. Its setDelay also opens the write-only node O_RDWR.
++    if (getHalDeviceVersion() == SENSORS_DEVICE_API_VERSION_1_0) {
++        const sensor_t* list = nullptr;
++        const int count = mSensorModule->get_sensors_list(mSensorModule, &list);
++        for (int i = 0; i < count; ++i) {
++            if (list[i].handle == sensor_handle && list[i].type == SENSOR_TYPE_ACCELEROMETER) {
++                android::base::unique_fd delay(
++                        TEMP_FAILURE_RETRY(open("/sys/class/misc/m_acc_misc/accdelay",
++                                                O_WRONLY | O_CLOEXEC)));
++                if (delay == -1) return ResultFromStatus(-errno);
++                if (!android::base::WriteStringToFd(std::to_string(sampling_period_ns), delay)) {
++                    return ResultFromStatus(-errno);
++                }
++                return Result::OK;
++            }
++        }
++    }
+     return ResultFromStatus(
+             mSensorDevice->batch(
+                 mSensorDevice,

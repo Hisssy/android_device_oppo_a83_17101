@@ -1,0 +1,26 @@
+# CameraProvider's main() initializes the vendor Binder driver.
+vndbinder_use(hal_camera_default)
+
+# The legacy stabilization client queries the board's sensors through SensorService.
+binder_use(hal_camera_default)
+allow hal_camera_default sensorservice_service:service_manager find;
+binder_call(hal_camera_default, system_server)
+
+# The A.40 tuning libraries read the board descriptor and boot mode.
+allow hal_camera_default { a83_audio_sysfs a83_board_devinfo }:file r_file_perms;
+
+# The A.40 allocator queries buffer metadata through the GED bridge.
+allow hal_camera_default proc_a83_ged:file { getattr open read ioctl };
+allowxperm hal_camera_default proc_a83_ged:file ioctl { 0x6764-0x6766 0x6769 };
+
+# Import the buffer before handing it to the legacy Gralloc implementation.
+allow hal_camera_default hal_graphics_mapper_hwservice:hwservice_manager find;
+
+# A.40 white balance selects tuning using the active LCD panel identifier.
+type a83_camera_lcd_info, fs_type, proc_type;
+allow hal_camera_default a83_camera_lcd_info:file r_file_perms;
+
+# A.40 DpDriver opens the legacy CMDQ proc endpoint read-only.
+type a83_camera_cmdq, fs_type, proc_type;
+allow hal_camera_default a83_camera_cmdq:file { getattr open read ioctl };
+allowxperm hal_camera_default a83_camera_cmdq:file ioctl { 0x7801-0x780c };

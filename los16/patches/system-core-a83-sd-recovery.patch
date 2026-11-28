@@ -1,0 +1,28 @@
+--- a/init/init_first_stage.cpp
++++ b/init/init_first_stage.cpp
+@@ -36,10 +36,12 @@
+ #include <android-base/logging.h>
+ #include <android-base/strings.h>
+ #include <android-base/unique_fd.h>
++#include <cutils/android_reboot.h>
+ 
+ #include "devices.h"
+ #include "fs_mgr.h"
+ #include "fs_mgr_avb.h"
++#include "reboot.h"
+ #include "uevent.h"
+ #include "uevent_listener.h"
+ #include "util.h"
+@@ -584,7 +586,11 @@
+ // ----------------
+ // Mounts partitions specified by fstab in device tree.
+ bool DoFirstStageMount() {
+-    if (access("/fstab.a83_sd", F_OK) == 0) return MountA83Sd();
++    if (access("/fstab.a83_sd", F_OK) == 0) {
++        if (MountA83Sd()) return true;
++        LOG(ERROR) << "A83 SD: first-stage mount failed, restarting into recovery";
++        RebootSystem(ANDROID_RB_RESTART2, "recovery");
++    }
+ 
+     // Skips first stage mount if we're in recovery mode.
+     if (IsRecoveryMode()) {

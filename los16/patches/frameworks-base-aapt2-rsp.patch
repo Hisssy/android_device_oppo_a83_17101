@@ -1,0 +1,13 @@
+--- a/tools/aapt2/util/Files.cpp
++++ b/tools/aapt2/util/Files.cpp
+@@ -216,6 +216,10 @@
+ 
+   for (StringPiece line : util::Tokenize(contents, ' ')) {
+     line = util::TrimWhitespace(line);
++    // Ninja quotes paths containing non-ASCII characters in response files.
++    if (line.size() >= 2 && line.data()[0] == '\'' && line.data()[line.size() - 1] == '\'') {
++      line = line.substr(1, line.size() - 2);
++    }
+     if (!line.empty()) {
+       out_arglist->push_back(line.to_string());
+     }

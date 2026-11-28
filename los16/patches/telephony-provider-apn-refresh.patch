@@ -1,0 +1,32 @@
+diff --git a/src/com/android/providers/telephony/TelephonyProvider.java b/src/com/android/providers/telephony/TelephonyProvider.java
+index 6fecde9..4f37ca7 100644
+--- a/src/com/android/providers/telephony/TelephonyProvider.java
++++ b/src/com/android/providers/telephony/TelephonyProvider.java
+@@ -2141,7 +2141,7 @@ public class TelephonyProvider extends ContentProvider
+             if (VDBG) log("onCreate: calling getReadableDatabase to trigger onUpgrade");
+             SQLiteDatabase db = getReadableDatabase();
+ 
+-            // Update APN db on build update
++            // Clear per-subscription APN preferences on an Android build change.
+             String newBuildId = SystemProperties.get("ro.build.id", null);
+             if (!TextUtils.isEmpty(newBuildId)) {
+                 // Check if build id has changed
+@@ -2167,8 +2167,6 @@ public class TelephonyProvider extends ContentProvider
+                         }
+                     }
+ 
+-                    // Update APN DB
+-                    updateApnDb();
+                 } else {
+                     if (VDBG) log("onCreate: build id did not change: " + oldBuildId);
+                 }
+@@ -2176,6 +2174,9 @@ public class TelephonyProvider extends ContentProvider
+             } else {
+                 if (VDBG) log("onCreate: newBuildId is empty");
+             }
++
++            // Device updates can replace the APN table without changing the Android build ID.
++            updateApnDb();
+         }
+ 
+         SharedPreferences sp = getContext().getSharedPreferences(ENFORCED_FILE,

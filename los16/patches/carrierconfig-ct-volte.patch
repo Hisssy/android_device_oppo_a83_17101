@@ -1,0 +1,12 @@
+diff --git a/assets/carrier_config_46011.xml b/assets/carrier_config_46011.xml
+index df56aee..6fe3c1a 100644
+--- a/assets/carrier_config_46011.xml
++++ b/assets/carrier_config_46011.xml
+@@ -2,6 +2,7 @@
+ <carrier_config_list>
+     <carrier_config>
+         <boolean name="show_apn_setting_cdma_bool" value="true" />
++        <boolean name="carrier_volte_available_bool" value="true" />
+         <boolean name="allow_emergency_numbers_in_call_log_bool" value="true" />
+     </carrier_config>
+ </carrier_config_list>

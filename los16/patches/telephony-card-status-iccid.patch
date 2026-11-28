@@ -1,0 +1,66 @@
+diff --git a/src/java/com/android/internal/telephony/SubscriptionInfoUpdater.java b/src/java/com/android/internal/telephony/SubscriptionInfoUpdater.java
+index efcdea6..024ba0a 100644
+--- a/src/java/com/android/internal/telephony/SubscriptionInfoUpdater.java
++++ b/src/java/com/android/internal/telephony/SubscriptionInfoUpdater.java
+@@ -53,6 +53,8 @@ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.telephony.euicc.EuiccController;
+ import com.android.internal.telephony.uicc.IccRecords;
+ import com.android.internal.telephony.uicc.IccUtils;
++import com.android.internal.telephony.uicc.UiccCard;
++import com.android.internal.telephony.uicc.UiccController;
+ 
+ import java.io.FileDescriptor;
+ import java.io.PrintWriter;
+@@ -320,11 +322,12 @@ public class SubscriptionInfoUpdater extends Handler {
+                 logd("handleSimLocked: IccRecords null");
+                 return;
+             }
+-            if (IccUtils.stripTrailingFs(records.getFullIccId()) == null) {
++            iccId = getIccIdForSubscription(slotId, records);
++            if (iccId == null) {
+                 logd("handleSimLocked: IccID null");
+                 return;
+             }
+-            mIccId[slotId] = IccUtils.stripTrailingFs(records.getFullIccId());
++            mIccId[slotId] = iccId;
+         } else {
+             logd("NOT Querying IccId its already set sIccid[" + slotId + "]=" + iccId);
+         }
+@@ -372,11 +375,12 @@ public class SubscriptionInfoUpdater extends Handler {
+             logd("handleSimLoaded: IccRecords null");
+             return;
+         }
+-        if (IccUtils.stripTrailingFs(records.getFullIccId()) == null) {
++        String iccId = getIccIdForSubscription(slotId, records);
++        if (iccId == null) {
+             logd("handleSimLoaded: IccID null");
+             return;
+         }
+-        mIccId[slotId] = IccUtils.stripTrailingFs(records.getFullIccId());
++        mIccId[slotId] = iccId;
+ 
+         if (isAllIccIdQueryDone()) {
+             updateSubscriptionInfoByIccId();
+@@ -472,6 +476,22 @@ public class SubscriptionInfoUpdater extends Handler {
+         updateCarrierServices(loadedSlotId, IccCardConstants.INTENT_VALUE_ICC_LOADED);
+     }
+ 
++    private String getIccIdForSubscription(int slotId, IccRecords records) {
++        String iccId = IccUtils.stripTrailingFs(records.getFullIccId());
++        if (!TextUtils.isEmpty(iccId)) {
++            return iccId;
++        }
++
++        // Some modems report ICCID in CardStatus even when reading EF_ICCID fails.
++        UiccCard card = UiccController.getInstance().getUiccCard(slotId);
++        String cardIccId = card == null ? null : IccUtils.stripTrailingFs(card.getIccId());
++        if (TextUtils.isEmpty(cardIccId) || !TextUtils.isDigitsOnly(cardIccId)) {
++            return null;
++        }
++        logd("Using CardStatus ICCID for slot " + slotId);
++        return cardIccId;
++    }
++
+     private void updateCarrierServices(int slotId, String simState) {
+         CarrierConfigManager configManager = (CarrierConfigManager)
+                 mContext.getSystemService(Context.CARRIER_CONFIG_SERVICE);

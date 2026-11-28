@@ -1,0 +1,109 @@
+diff --git a/camera/provider/2.4/default/Android.bp b/camera/provider/2.4/default/Android.bp
+index f3de961..99689ae 100644
+--- a/camera/provider/2.4/default/Android.bp
++++ b/camera/provider/2.4/default/Android.bp
+@@ -25,6 +25,7 @@ cc_library_shared {
+         "android.hidl.allocator@1.0",
+         "android.hidl.memory@1.0",
+         "liblog",
++        "libdl",
+         "libhardware",
+         "libcamera_metadata",
+         "libtinyxml2"
+diff --git a/camera/provider/2.4/default/CameraProvider.cpp b/camera/provider/2.4/default/CameraProvider.cpp
+index 6313939..e1a53dd 100644
+--- a/camera/provider/2.4/default/CameraProvider.cpp
++++ b/camera/provider/2.4/default/CameraProvider.cpp
+@@ -16,7 +16,9 @@
+ 
+ #define LOG_TAG "CamProvider@2.4-impl"
+ //#define LOG_NDEBUG 0
++#include <android/dlext.h>
+ #include <android/log.h>
++#include <dlfcn.h>
+ 
+ #include "CameraProvider.h"
+ #include "ExternalCameraProvider.h"
+@@ -27,6 +29,8 @@
+ #include <string.h>
+ #include <utils/Trace.h>
+ 
++extern "C" __attribute__((weak)) struct android_namespace_t*
++android_get_exported_namespace(const char* name);
+ 
+ namespace android {
+ namespace hardware {
+@@ -47,6 +51,52 @@ const char *kHAL1_0 = "1.0";
+ const int kMaxCameraDeviceNameLen = 128;
+ const int kMaxCameraIdLen = 16;
+ 
++int loadCameraModule(camera_module_t** result) {
++    using GetNamespace = decltype(&android_get_exported_namespace);
++    static const GetNamespace getNamespace = []() -> GetNamespace {
++        if (android_get_exported_namespace != nullptr) {
++            return android_get_exported_namespace;
++        }
++        // Android 10 moved the private namespace API out of libdl.
++        void* handle = dlopen("libdl_android.so", RTLD_NOW | RTLD_LOCAL);
++        return handle == nullptr ? nullptr
++                : reinterpret_cast<GetNamespace>(dlsym(handle, "android_get_exported_namespace"));
++    }();
++    auto* legacy = getNamespace != nullptr ? getNamespace("a83_camera") : nullptr;
++    if (legacy == nullptr) {
++        const hw_module_t* module = nullptr;
++        int ret = hw_get_module(CAMERA_HARDWARE_MODULE_ID, &module);
++        if (ret == 0) {
++            *result = reinterpret_cast<camera_module_t*>(const_cast<hw_module_t*>(module));
++        }
++        return ret;
++    }
++
++    const android_dlextinfo info = {
++        .flags = ANDROID_DLEXT_USE_NAMESPACE,
++        .library_namespace = legacy,
++    };
++    void* handle = android_dlopen_ext("/vendor/lib64/a83_camera/hw/camera.mt6763.so",
++                                      RTLD_NOW | RTLD_LOCAL, &info);
++    if (handle == nullptr) {
++        ALOGE("Could not load A83 camera HAL: %s", dlerror());
++        return -ENODEV;
++    }
++    auto* module = static_cast<camera_module_t*>(dlsym(handle, HAL_MODULE_INFO_SYM_AS_STR));
++    if (module == nullptr || module->common.tag != HARDWARE_MODULE_TAG ||
++        module->common.id == nullptr || strcmp(module->common.id, CAMERA_HARDWARE_MODULE_ID) != 0 ||
++        module->common.methods == nullptr || module->common.methods->open == nullptr ||
++        module->get_number_of_cameras == nullptr || module->get_camera_info == nullptr) {
++        ALOGE("Invalid A83 camera HAL module descriptor");
++        dlclose(handle);
++        return -EINVAL;
++    }
++
++    module->common.dso = handle;
++    *result = module;
++    return 0;
++}
++
+ bool matchDeviceName(const hidl_string& deviceName, std::string* deviceVersion,
+                      std::string* cameraId) {
+     std::string deviceNameStd(deviceName.c_str());
+@@ -268,8 +318,7 @@ CameraProvider::~CameraProvider() {}
+ 
+ bool CameraProvider::initialize() {
+     camera_module_t *rawModule;
+-    int err = hw_get_module(CAMERA_HARDWARE_MODULE_ID,
+-            (const hw_module_t **)&rawModule);
++    int err = loadCameraModule(&rawModule);
+     if (err < 0) {
+         ALOGE("Could not load camera HAL module: %d (%s)", err, strerror(-err));
+         return true;
+diff --git a/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service_64.rc b/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service_64.rc
+index 4c721ec..b54d95c 100644
+--- a/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service_64.rc
++++ b/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service_64.rc
+@@ -1,5 +1,6 @@
+ service vendor.camera-provider-2-4 /vendor/bin/hw/android.hardware.camera.provider@2.4-service_64
+     class hal
++    setenv LD_CONFIG_FILE /vendor/etc/ld.config.a83-camera.txt
+     user cameraserver
+     group audio camera input drmrpc
+     ioprio rt 4

@@ -1,0 +1,12 @@
+--- a/src/java/com/android/internal/telephony/GsmCdmaPhone.java
++++ b/src/java/com/android/internal/telephony/GsmCdmaPhone.java
+@@ -742,7 +742,8 @@
+             // to get ICCID form SIMRecords because it is on MF.
+             r = mUiccController.getIccRecords(mPhoneId, UiccController.APP_FAM_3GPP);
+         }
+-        return (r != null) ? r.getFullIccId() : null;
++        String iccId = r == null ? null : r.getFullIccId();
++        return TextUtils.isEmpty(iccId) ? super.getFullIccSerialNumber() : iccId;
+     }
+ 
+     @Override

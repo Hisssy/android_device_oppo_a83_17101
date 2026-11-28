@@ -1,0 +1,13 @@
+diff --git a/camera/device/3.2/default/CameraDeviceSession.cpp b/camera/device/3.2/default/CameraDeviceSession.cpp
+--- a/camera/device/3.2/default/CameraDeviceSession.cpp
++++ b/camera/device/3.2/default/CameraDeviceSession.cpp
+@@ -296,8 +296,7 @@
+             }
+             // Register a newly seen buffer
+             buffer_handle_t importedBuf = buf;
+-            sHandleImporter.importBuffer(importedBuf);
+-            if (importedBuf == nullptr) {
++            if (!sHandleImporter.importBuffer(importedBuf) || importedBuf == nullptr) {
+                 ALOGE("%s: output buffer %zu is invalid!", __FUNCTION__, i);
+                 return Status::INTERNAL_ERROR;
+             } else {

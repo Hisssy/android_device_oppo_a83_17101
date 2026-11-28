@@ -1,0 +1,59 @@
+cc_binary {
+    name: "a83_radio_ready",
+    vendor: true,
+    srcs: ["radio_ready.c"],
+    shared_libs: ["libcutils", "liblog"],
+    cflags: ["-Wall", "-Werror"],
+}
+
+cc_library_shared {
+    name: "liba83alloc",
+    vendor: true,
+    compile_multilib: "64",
+    relative_install_path: "a83_camera",
+    srcs: ["camera_gralloc.c"],
+    c_std: "c11",
+    include_dirs: ["system/media/camera/include"],
+    header_libs: ["libhardware_headers"],
+    shared_libs: ["libdl", "liblog", "libsync"],
+    cflags: ["-Wall", "-Werror"],
+}
+
+cc_library_shared {
+    name: "liba83camera_heap",
+    vendor: true,
+    compile_multilib: "64",
+    relative_install_path: "a83_camera",
+    srcs: ["camera_heap.c"],
+    c_std: "c11",
+    shared_libs: ["libdl"],
+    cflags: ["-Wall", "-Werror"],
+}
+
+cc_library_shared {
+    name: "liba83_mux_props",
+    vendor: true,
+    compile_multilib: "32",
+    srcs: ["mux_properties.c"],
+    shared_libs: ["libcutils"],
+    cflags: ["-Wall", "-Werror"],
+}
+
+cc_library_shared {
+    name: "liba83_ril_binder",
+    vendor: true,
+    compile_multilib: "64",
+    srcs: ["ril_binder.cpp", "ril_channels.cpp"],
+    shared_libs: ["libbinder", "libdl", "liblog", "libutils"],
+    ldflags: ["-Wl,-z,global"],
+    cflags: ["-Wall", "-Werror"],
+}
+
+cc_library_shared {
+    name: "liba83_ims_netd",
+    vendor: true,
+    compile_multilib: "32",
+    srcs: ["ims_netd.c"],
+    shared_libs: ["libandroid_net", "liblog"],
+    cflags: ["-Wall", "-Werror"],
+}

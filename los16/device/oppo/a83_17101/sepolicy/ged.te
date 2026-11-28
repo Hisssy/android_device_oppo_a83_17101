@@ -1,0 +1,10 @@
+type proc_a83_ged, fs_type, proc_type;
+allow { hal_graphics_allocator_default hal_graphics_composer_default surfaceflinger system_app platform_app } proc_a83_ged:file { getattr open read ioctl };
+
+# Android 10 restricts the GED ioctls used by the MTK graphics stack.
+allowxperm hal_graphics_allocator_default proc_a83_ged:file ioctl { 0x6764 0x6765 };
+allowxperm hal_graphics_composer_default proc_a83_ged:file ioctl { 0x6765 0x6766 0x6769 };
+allowxperm surfaceflinger proc_a83_ged:file ioctl 0x6765;
+allowxperm platform_app proc_a83_ged:file ioctl { 0x6704 0x6705 0x6765 0x6766 0x6769 };
+allowxperm system_app proc_a83_ged:file ioctl { 0x6704 0x6765 0x6766 0x6769 };
+allow bootanim proc_a83_ged:file { getattr open read };

@@ -1,0 +1,103 @@
+diff --git a/src/com/android/phone/NetworkQueryService.java b/src/com/android/phone/NetworkQueryService.java
+index d2b90c0..22f1ab4 100644
+--- a/src/com/android/phone/NetworkQueryService.java
++++ b/src/com/android/phone/NetworkQueryService.java
+@@ -33,6 +33,7 @@ import android.telephony.CellInfoGsm;
+ import android.telephony.NetworkScan;
+ import android.telephony.NetworkScanRequest;
+ import android.telephony.RadioAccessSpecifier;
++import android.telephony.SubscriptionManager;
+ import android.telephony.TelephonyManager;
+ import android.telephony.TelephonyScanManager;
+ import android.util.Log;
+@@ -193,7 +194,14 @@ public class NetworkQueryService extends Service {
+                     if (DBG) log("registering callback " + cb.getClass().toString());
+ 
+                     switch (mState) {
+-                        case QUERY_READY:
++                        case QUERY_READY: {
++                            final Phone phone = PhoneFactory.getPhone(phoneId);
++                            if (phone == null) {
++                                mHandler.obtainMessage(EVENT_NETWORK_SCAN_ERROR,
++                                        NetworkScan.ERROR_INVALID_SCAN, 0).sendToTarget();
++                                break;
++                            }
++                            final int subId = phone.getSubId();
+ 
+                             final boolean isRequestNetworkScanDisabled =
+                                     getApplicationContext().getResources().getBoolean(
+@@ -203,7 +211,8 @@ public class NetworkQueryService extends Service {
+                                 isIncrementalResult = false;
+                             }
+ 
+-                            if (isIncrementalResult) {
++                            if (isIncrementalResult
++                                    && SubscriptionManager.isValidSubscriptionId(subId)) {
+                                 if (DBG) log("start network scan via TelephonManager");
+                                 TelephonyManager tm = (TelephonyManager) getSystemService(
+                                         Context.TELEPHONY_SERVICE);
+@@ -237,25 +246,25 @@ public class NetworkQueryService extends Service {
+                                         new NetworkQueryService.NetworkScanCallbackImpl();
+ 
+                                 // Request network scan
+-                                mNetworkScan = tm.requestNetworkScan(networkScanRequest,
+-                                        networkScanCallback);
+-                                mState = QUERY_IS_RUNNING;
+-                            } else {
+-                                Phone phone = PhoneFactory.getPhone(phoneId);
+-                                if (phone != null) {
+-                                    phone.getAvailableNetworks(
+-                                            mHandler.obtainMessage(
+-                                                    EVENT_NETWORK_SCAN_VIA_PHONE_COMPLETED));
+-                                    mState = QUERY_IS_RUNNING;
+-                                    if (DBG) log("start network scan via Phone");
++                                mNetworkScan = tm.createForSubscriptionId(subId)
++                                        .requestNetworkScan(networkScanRequest, networkScanCallback);
++                                if (mNetworkScan == null) {
++                                    mHandler.obtainMessage(EVENT_NETWORK_SCAN_ERROR,
++                                            NetworkScan.ERROR_RADIO_INTERFACE_ERROR, 0)
++                                            .sendToTarget();
+                                 } else {
+-                                    if (DBG) {
+-                                        log("phone is null");
+-                                    }
++                                    mState = QUERY_IS_RUNNING;
+                                 }
++                            } else {
++                                phone.getAvailableNetworks(
++                                        mHandler.obtainMessage(
++                                                EVENT_NETWORK_SCAN_VIA_PHONE_COMPLETED));
++                                mState = QUERY_IS_RUNNING;
++                                if (DBG) log("start network scan via Phone");
+                             }
+ 
+                             break;
++                        }
+                         // do nothing if we're currently busy.
+                         case QUERY_IS_RUNNING:
+                             if (DBG) log("query already in progress");
+@@ -408,4 +417,4 @@ public class NetworkQueryService extends Service {
+     private static void log(String msg) {
+         Log.d(LOG_TAG, msg);
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/src/com/android/phone/NetworkSelectSetting.java b/src/com/android/phone/NetworkSelectSetting.java
+index d1bd995..d69efbb 100644
+--- a/src/com/android/phone/NetworkSelectSetting.java
++++ b/src/com/android/phone/NetworkSelectSetting.java
+@@ -171,7 +171,12 @@ public class NetworkSelectSetting extends PreferenceFragment {
+         new AsyncTask<Void, Void, List<String>>() {
+             @Override
+             protected List<String> doInBackground(Void... voids) {
+-                String[] forbiddenPlmns = mTelephonyManager.getForbiddenPlmns();
++                Phone phone = PhoneFactory.getPhone(mPhoneId);
++                if (phone == null) return null;
++                int subId = phone.getSubId();
++                if (!SubscriptionManager.isValidSubscriptionId(subId)) return null;
++                String[] forbiddenPlmns = mTelephonyManager.createForSubscriptionId(subId)
++                        .getForbiddenPlmns();
+                 return forbiddenPlmns != null ? Arrays.asList(forbiddenPlmns) : null;
+             }
+ 
