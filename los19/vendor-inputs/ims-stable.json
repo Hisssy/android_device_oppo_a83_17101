@@ -1,0 +1,17 @@
+{
+  "AndroidManifest.xml": "4079d1577dcfb8edaa1505606e3c28246cabce619931271a73ed378625019ed7",
+  "classes.dex": {
+    "classes": 796,
+    "smali_sha256": "99dad7bf2652e5737bebccb387b6e9977b2976fd47fc4f4a98122e9c18ff40e3"
+  },
+  "classes2.dex": {
+    "classes": 3,
+    "smali_sha256": "a3143dc96d67a6794e937beaac771e25ac8f4ab914b08c0c009892d5e9f67631"
+  },
+  "classes3.dex": {
+    "classes": 4,
+    "smali_sha256": "c855eb481e30dca33c1ea291039280733c67a7651d90a258e85ad3324280a065"
+  },
+  "res/xml/network_security_config.xml": "299d36f4dc28bf8a3ce0665ba1348b6f650fee6fea21746db0d8255217bfd26f",
+  "resources.arsc": "7389887dfe9256106eb39e9362f7fbb3c6e15aacbf6daf351414c3d5a6059c1a"
+}

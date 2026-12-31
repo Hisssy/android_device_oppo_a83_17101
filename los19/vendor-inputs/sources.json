@@ -1,0 +1,24 @@
+{
+  "a40": {
+    "version": "M6763C_11.A.40_0400_202008211752",
+    "ozip_sha256": "443b37a04963c2b68ed7d07c27ef4b87bfda3893cbe08c8af67306821a850df8"
+  },
+  "pie": {
+    "version": "volla-9.0-20201019-nightly-k63v2_64_bsp-signed",
+    "url": "https://ota.volla.tech/volla-9.0-20201019-nightly-k63v2_64_bsp-signed.zip",
+    "blocks": {
+      "system.new.dat.br": "ee6a3fc1d1fd56c514b61429820a5a0f0975a498c72f562aae9a015aac95e55f",
+      "system.transfer.list": "6960786f9fc199c3ba92d1282beb8d2266e10d97df01be49b31af4ae753073f9",
+      "vendor.new.dat.br": "2b92f929343664a653cb55e4bec1e9c0830a795696d6cd1481ac02c8a5c50e7f",
+      "vendor.transfer.list": "0eb77ae150ba913a104f8f7821d48624fe6ab94950b789a9470535405821fd92"
+    }
+  },
+  "volla12": {
+    "version": "volla-12.1-20260908-stable-yggdrasil-signed",
+    "url": "https://ota.volla.tech/volla-12.1-20260908-stable-yggdrasil-signed.zip",
+    "blocks": {
+      "vendor.new.dat.br": "6188b8a8c1664fb847ddba4f92a9e42fd05fda60316c44b498646628346ae58d",
+      "vendor.transfer.list": "7de4810e47f23d2f687c53997dc5e62dda00208a0dfca73efc5d4bd31c851f83"
+    }
+  }
+}

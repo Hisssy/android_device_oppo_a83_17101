@@ -8,7 +8,7 @@ case "$A83_LOS_STORAGE:$A83_VENDOR_LAYOUT" in
     emmc:integrated|emmc:partition|sd:partition) ;;
     *) echo "Unsupported A83 storage/vendor layout" >&2; exit 1 ;;
 esac
-export A83_SAR_BASELINE_BOOT=${A83_SAR_BASELINE_BOOT:-$root/../a83-device-backup/2026-12-28-rc2-cleanup/boot-r8-k110.img}
+export A83_SAR_BASELINE_BOOT=${A83_KERNEL_IMAGE:-${A83_SAR_BASELINE_BOOT:-$root/out/a83-4.9/arch/arm64/boot/Image.gz-dtb}}
 [[ $A83_SAR_BASELINE_BOOT == /* && -r $A83_SAR_BASELINE_BOOT ]]
 if [[ ${1:-} != --inside-a83-view ]]; then
     source "$root/tools/a83/los19-paths.sh"
@@ -31,7 +31,7 @@ fi
 case "${A83_BUILD_VARIANT:-userdebug}" in
     userdebug) lunch lineage_a83_17101-userdebug ;;
     user) lunch lineage_a83_17101-user
-          targets+=(target-files-package sign_target_files_apks apksigner) ;;
+          targets+=(target-files-package sign_target_files_apks apksigner checkvintf) ;;
     *) echo "Expected user or userdebug" >&2; exit 1 ;;
 esac
 dest=${ANDROID_PRODUCT_OUT:?}
@@ -74,6 +74,14 @@ def boot_id(kernel, ramdisk):
 
 baseline, init_bin, mkbootfs, fstab, mode, output = map(Path, sys.argv[1:7])
 old = baseline.read_bytes()
+if old.startswith(b"\x1f\x8b"):
+    # A83 boot header v0. Same load addresses, Android version and patch level as #110.
+    header = bytearray(PAGE_SIZE)
+    struct.pack_into("<8s10I", header, 0, b"ANDROID!", len(old), 0x40080000, 0, 0x55000000,
+                     0, 0x40f78000, 0x54000000, PAGE_SIZE, 0, 301990241)
+    cmd = b"bootopt=64S3,32N2,64N2 androidboot.hardware=mt6763 a83_camera_legacy64=1 buildvariant=userdebug"
+    header[64:64+len(cmd)] = cmd
+    old = bytes(header) + old.ljust(align(len(old)), b"\0")
 assert old.startswith(b"ANDROID!")
 kernel_size, kernel_addr, ramdisk_size, ramdisk_addr, second, _, tags, page, version = (
     struct.unpack_from("<9I", old, 8)

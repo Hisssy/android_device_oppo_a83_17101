@@ -10,18 +10,33 @@ Android 12L，MT6763，Linux 4.9.337，Mali r20p0。设备树包含 eMMC 与 SD 
 
 使用 [LineageOS 清单](https://github.com/LineageOS/android/tree/cbe1696822ac0165e00c64b89af3dc3190204893)及本目录锁定的各项目版本。宿主需要支持非特权用户命名空间与 OverlayFS。脚本使用独立 OUT_DIR 和临时挂载视图。主机兼容库、Python 2 和 patchelf 放在 toolchains/twrp-host 下。
 
-本仓库是设备源码快照。构建还需要自行准备 A.40、Volla 9 和 12.1 厂商文件、IMS 组件、相机依赖以及适配该机的基线 boot。各来源和本地归档布局见 prepare-los19.py 的 origins、backups 及 [相机准备脚本](../tools/a83/prepare-los19-camera.py)，文件摘要见本目录的 *.sha256 和 [相机插件清单](../los16/camera-dynamic.sha256)。基线 boot 提供内核和尾附 DTB，脚本不会自动编译内核。远端内核分支与 #110 实测工作树可能存在差异。签名私钥、刷机包及专有二进制均不随附。
+先按[厂商输入说明](vendor-inputs/README.md)准备三份固件并校验缓存。使用 Python 3.11+。实测主机工具为 toolchains/twrp-host/bin 下的 patchelf 0.19.3 和 zip、python2/bin/python2、lib 下的 libncurses.so.5 和 libtinfo.so.5。内核使用 GCC 10.3.0 nolibc 的 aarch64-linux 和 arm-linux-gnueabi，目录见 [内核脚本](../tools/a83/build-kernel-4.9.sh)。请按宿主环境核对 OpenSSL 3 开发文件路径。打包还需要 e2fsprogs、simg2img、zstd、unzip、openssl。
 
-## eMMC 构建示例
+## eMMC 集成版
 
-准备上述输入后，从仓库根目录运行：
+从设备仓库根目录运行。LOS 源码使用本目录 a83-source.xml 锁定的版本。OUT_DIR 必须独立，首次构建先生成 framework-minus-apex，再重新准备 IMS。内核和私有输入无需使用以前构建的 boot、已处理的相机库或本地备份。
 
 ```sh
-A83_LOS_SOURCE=/absolute/path/to/lineage-19.1 \
-OUT_DIR="$PWD/out/los19" A83_LOS_STORAGE=emmc \
-A83_VENDOR_LAYOUT=integrated A83_BUILD_VARIANT=user \
-A83_SAR_BASELINE_BOOT=/absolute/path/to/boot-r8-k110.img \
+git clone -b a83/4.9.337 https://github.com/Hisssy/android_kernel_oppo_a83 kernel-4.9
+git -C kernel-4.9 checkout 151136e6889a0c97693b1724f97e6734e510325e
+A83_KERNEL49_TOOLCHAIN=gcc10 tools/a83/build-kernel-4.9.sh
+export A83_LOS_SOURCE=/absolute/path/to/lineage-19.1
+export OUT_DIR="$PWD/out/los19"
+export A83_LOS_STORAGE=emmc A83_VENDOR_LAYOUT=integrated A83_BUILD_VARIANT=user
+export A83_KERNEL_IMAGE="$PWD/out/a83-4.9/arch/arm64/boot/Image.gz-dtb"
 tools/a83/build-los19.sh
 ```
 
-集成布局需要后续打包处理。请勿直接将单独生成的 vendor.img 写入原厂分区。SD 测试构建需另设 A83_SD_CID 为本人测试卡的 32 位十六进制 CID。使用电池日志主机工具时需提供 A83_SERIAL。
+可通过 A83_BUILD_JOBS 和 A83_KERNEL_JOBS 限制并发。可选 A83_SAR_BASELINE_BOOT 兼容已有 boot，显式设置 A83_KERNEL_IMAGE 优先。SD 调试请另设独立 OUT_DIR、A83_LOS_STORAGE=sd、A83_VENDOR_LAYOUT=partition 和 A83_SD_CID，值为测试卡的 32 位十六进制 CID。
+
+## 签名与打包
+
+使用自有签名密钥并保持上述环境变量。A83_KEYS 指向包含 releasekey、platform、media、shared、networkstack、osulogin、wifi-resources 和 connectivity-resources 的 .pk8 与 .x509.pem 的目录。设置 A83_SERIAL 和 A83_SD_CID 后签名检查也会搜索对应标识，避免测试信息混入发布包。
+
+```sh
+export A83_KEYS=/absolute/path/to/private-keys
+tf="$OUT_DIR/target/product/a83_17101/obj/PACKAGING/target_files_intermediates"
+tools/a83/sign-los19-emmc.sh "$tf"/*.zip "$PWD/out/a83-signed.zip"
+```
+
+确保通配符只匹配本次构建的一个 ZIP。集成版由打包脚本将 Vendor 合入 System。不要把构建目录中的独立 vendor.img 写入原厂分区。

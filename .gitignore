@@ -3,3 +3,6 @@
 /toolchains/
 /fl
 **/__pycache__/
+/kernel-4.9/
+/proprietary_vendor*/
+/los19/vendor-inputs/*.zip
