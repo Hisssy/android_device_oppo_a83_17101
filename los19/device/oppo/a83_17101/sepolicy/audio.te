@@ -1,0 +1,11 @@
+type a83_audio_data_file, file_type, data_file_type;
+type a83_audio_ccci_device, dev_type;
+type a83_audio_sysfs, fs_type, sysfs_type;
+type a83_board_devinfo, fs_type, sysfs_type;
+
+allow hal_audio_default a83_audio_data_file:dir create_dir_perms;
+allow hal_audio_default a83_audio_data_file:file create_file_perms;
+allow hal_audio_default a83_audio_ccci_device:chr_file rw_file_perms;
+allow hal_audio_default { a83_audio_sysfs a83_board_devinfo }:file r_file_perms;
+allow hal_audio_default a83_ccci_status:file r_file_perms;
+get_prop(hal_audio_default, a83_nvram_prop)

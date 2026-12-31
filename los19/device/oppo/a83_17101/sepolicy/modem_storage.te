@@ -1,0 +1,67 @@
+type a83_modem_data_file, file_type, data_file_type;
+type a83_modem_mountpoint, file_type;
+
+allow init a83_modem_mountpoint:dir mounton;
+
+type a83_ccci, domain;
+type a83_ccci_exec, exec_type, vendor_file_type, file_type;
+type a83_ccci_device, dev_type;
+type a83_ccci_status, fs_type, sysfs_type;
+type a83_ccci_boot, fs_type, sysfs_type;
+vendor_internal_prop(a83_ccci_radio_ctl_prop)
+init_daemon_domain(a83_ccci)
+hwbinder_use(a83_ccci)
+get_prop(a83_ccci, hwservicemanager_prop)
+# ccci_fsd uses libhardware_legacy for partial wake locks during modem I/O.
+# Only grant the HIDL path, without direct sysfs or CAP_BLOCK_SUSPEND.
+allow a83_ccci system_suspend_hwservice:hwservice_manager find;
+binder_call(a83_ccci, system_suspend_server)
+
+allow a83_ccci mnt_vendor_file:dir search;
+allow a83_ccci a83_modem_data_file:dir create_dir_perms;
+allow a83_ccci a83_modem_data_file:file create_file_perms;
+allow a83_ccci a83_ccci_device:chr_file rw_file_perms;
+allow a83_ccci a83_ccci_status:file r_file_perms;
+allow a83_ccci a83_ccci_boot:file rw_file_perms;
+allow init a83_ccci_boot:file setattr;
+set_prop(a83_ccci, a83_ccci_radio_ctl_prop)
+
+neverallow a83_ccci dev_type:blk_file *;
+
+type a83_nvram, domain;
+type a83_nvram_exec, exec_type, vendor_file_type, file_type;
+vendor_internal_prop(a83_nvram_prop)
+vendor_internal_prop(a83_md1_trial_prop)
+vendor_internal_prop(a83_radio_ready_prop)
+init_daemon_domain(a83_nvram)
+
+allow a83_nvram mnt_vendor_file:dir search;
+allow a83_nvram a83_modem_data_file:dir create_dir_perms;
+allow a83_nvram a83_modem_data_file:file create_file_perms;
+set_prop(a83_nvram, a83_nvram_prop)
+get_prop(a83_ccci, a83_nvram_prop)
+set_prop(vendor_init, a83_md1_trial_prop)
+set_prop(a83_ccci, a83_radio_ready_prop)
+set_prop(vendor_init, a83_radio_ready_prop)
+
+neverallow a83_nvram dev_type:blk_file *;
+
+# Only init mounts the two stock filesystems. The helper has no block access.
+type a83_calibration, domain;
+type a83_calibration_exec, exec_type, vendor_file_type, file_type;
+type a83_stock_cal, file_type;
+type a83_wifi_seed, file_type, data_file_type;
+vendor_internal_prop(a83_calibration_prop)
+init_daemon_domain(a83_calibration)
+set_prop(a83_calibration, a83_calibration_prop)
+allow a83_calibration self:global_capability_class_set chown;
+allow a83_calibration mnt_vendor_file:dir search;
+allow a83_calibration a83_stock_cal:dir r_dir_perms;
+allow a83_calibration a83_stock_cal:file r_file_perms;
+allow a83_calibration a83_modem_data_file:dir create_dir_perms;
+allow a83_calibration { a83_modem_data_file a83_wifi_seed }:file create_file_perms;
+type_transition a83_calibration a83_modem_data_file:file a83_wifi_seed "WIFI.a83-new";
+neverallow a83_calibration dev_type:blk_file *;
+allow init a83_stock_cal:filesystem { relabelfrom relabelto mount unmount getattr };
+allow a83_calibration a83_stock_cal:filesystem getattr;
+allow a83_stock_cal self:filesystem associate;

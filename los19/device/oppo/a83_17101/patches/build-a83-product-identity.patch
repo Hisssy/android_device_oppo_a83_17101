@@ -1,0 +1,25 @@
+--- a/core/sysprop.mk
++++ b/core/sysprop.mk
+@@ -36,7 +36,7 @@
+     echo "# from generate-common-build-props" >> $(2);\
+     echo "# These properties identify this partition image." >> $(2);\
+     echo "####################################" >> $(2);\
+-    $(if $(filter system,$(1)),\
++    $(if $(filter system,$(1))$(filter true,$(BOARD_USE_SYSTEM_PRODUCT_IDENTITY)),\
+         echo "ro.product.$(1).brand=$(PRODUCT_SYSTEM_BRAND)" >> $(2);\
+         echo "ro.product.$(1).device=$(PRODUCT_SYSTEM_DEVICE)" >> $(2);\
+         echo "ro.product.$(1).manufacturer=$(PRODUCT_SYSTEM_MANUFACTURER)" >> $(2);\
+@@ -165,7 +165,12 @@
+   else
+     BF_BUILD_NUMBER := $(file <$(BUILD_NUMBER_FILE))
+   endif
+-  BUILD_FINGERPRINT := $(PRODUCT_BRAND)/$(TARGET_PRODUCT)/$(TARGET_DEVICE):$(PLATFORM_VERSION)/$(BUILD_ID)/$(BF_BUILD_NUMBER):$(TARGET_BUILD_VARIANT)/$(BUILD_VERSION_TAGS)
++  ifeq ($(BOARD_USE_SYSTEM_PRODUCT_IDENTITY),true)
++    _fingerprint_product := $(PRODUCT_SYSTEM_BRAND)/$(PRODUCT_SYSTEM_NAME)/$(PRODUCT_SYSTEM_DEVICE)
++  else
++    _fingerprint_product := $(PRODUCT_BRAND)/$(TARGET_PRODUCT)/$(TARGET_DEVICE)
++  endif
++  BUILD_FINGERPRINT := $(_fingerprint_product):$(PLATFORM_VERSION)/$(BUILD_ID)/$(BF_BUILD_NUMBER):$(TARGET_BUILD_VARIANT)/$(BUILD_VERSION_TAGS)
+ endif
+ # unset it for safety.
+ BF_BUILD_NUMBER :=

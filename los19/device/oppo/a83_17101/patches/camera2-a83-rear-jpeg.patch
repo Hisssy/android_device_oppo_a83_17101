@@ -1,0 +1,90 @@
+--- a/src/com/android/camera/one/config/OneCameraFeatureConfigCreator.java
++++ b/src/com/android/camera/one/config/OneCameraFeatureConfigCreator.java
+@@ -17,6 +17,7 @@
+ package com.android.camera.one.config;
+ 
+ import android.content.ContentResolver;
++import android.os.Build;
+ import android.hardware.camera2.CameraCharacteristics;
+ 
+ import com.android.camera.app.MemoryManager;
+@@ -66,6 +67,12 @@
+                 if (override.isPresent()) {
+                     Log.i(TAG, "Camera support level override: " + override.get().name());
+                     return override.get();
++                }
++
++                if ("full_oppo6763_17101".equals(Build.BOARD)
++                        && Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK)
++                                .equals(characteristics.get(CameraCharacteristics.LENS_FACING))) {
++                    return CaptureSupportLevel.LIMITED_JPEG;
+                 }
+ 
+                 Integer supportedLevel = characteristics
+--- a/src/com/android/camera/settings/CameraPictureSizesCacher.java
++++ b/src/com/android/camera/settings/CameraPictureSizesCacher.java
+@@ -35,6 +35,14 @@
+     private static final String PICTURE_SIZES_BUILD_KEY = "CachedSupportedPictureSizes_Build_Camera";
+     private static final String PICTURE_SIZES_SIZES_KEY = "CachedSupportedPictureSizes_Sizes_Camera";
+ 
++    private static String getCacheBuild(int cameraId) {
++        if ("full_oppo6763_17101".equals(Build.BOARD) && cameraId == 0) {
++            // Refresh the rear size list when upgrading the existing A.40 metadata.
++            return Build.DISPLAY + ":ov13855-jpeg-v2";
++        }
++        return Build.DISPLAY;
++    }
++
+     /**
+      * Opportunistically update the picture sizes cache, if needed.
+      *
+@@ -49,7 +57,7 @@
+         if (thisCameraCachedBuild == null) {
+             String key_sizes = PICTURE_SIZES_SIZES_KEY + cameraId;
+             SharedPreferences.Editor editor = defaultPrefs.edit();
+-            editor.putString(key_build, Build.DISPLAY);
++            editor.putString(key_build, getCacheBuild(cameraId));
+             editor.putString(key_sizes, Size.listToString(sizes));
+             editor.apply();
+         }
+@@ -89,7 +97,7 @@
+                     .getSupportedPictureSizes());
+             thisCamera.release();
+             SharedPreferences.Editor editor = defaultPrefs.edit();
+-            editor.putString(key_build, Build.DISPLAY);
++            editor.putString(key_build, getCacheBuild(cameraId));
+             editor.putString(key_sizes, Size.listToString(sizes));
+             editor.apply();
+             return sizes;
+@@ -112,7 +120,7 @@
+         SharedPreferences defaultPrefs = PreferenceManager.getDefaultSharedPreferences(context);
+         // Return cached value for cameraId and current build, if available.
+         String thisCameraCachedBuild = defaultPrefs.getString(key_build, null);
+-        if (thisCameraCachedBuild != null && thisCameraCachedBuild.equals(Build.DISPLAY)) {
++        if (thisCameraCachedBuild != null && thisCameraCachedBuild.equals(getCacheBuild(cameraId))) {
+             String thisCameraCachedSizeList = defaultPrefs.getString(key_sizes, null);
+             if (thisCameraCachedSizeList != null) {
+                 return Optional.of(Size.stringToList(thisCameraCachedSizeList));
+--- a/src/com/android/camera/settings/PictureSizeLoader.java
++++ b/src/com/android/camera/settings/PictureSizeLoader.java
+@@ -18,6 +18,7 @@
+ 
+ import android.content.ContentResolver;
+ import android.content.Context;
++import android.os.Build;
+ 
+ import com.android.camera.settings.SettingsUtil.CameraDeviceSelector;
+ import com.android.camera.settings.SettingsUtil.SelectedVideoQualities;
+@@ -134,6 +135,12 @@
+             }
+ 
+             if (sizes != null) {
++                if ("full_oppo6763_17101".equals(Build.BOARD)
++                        && facingSelector == SettingsUtil.CAMERA_FACING_BACK) {
++                    List<Size> allRearSizes = new ArrayList<>(sizes);
++                    allRearSizes.sort((a, b) -> Long.compare(b.area(), a.area()));
++                    return allRearSizes;
++                }
+                 sizes = ResolutionUtil
+                         .getDisplayableSizesFromSupported(sizes,
+                                 facingSelector == SettingsUtil.CAMERA_FACING_BACK);

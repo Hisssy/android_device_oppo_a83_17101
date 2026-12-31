@@ -1,0 +1,2 @@
+type proc_a83_memtrack, fs_type, proc_type;
+allow hal_memtrack_default proc_a83_memtrack:file { getattr open read };

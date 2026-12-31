@@ -1,4 +1,9 @@
-# OPPO A83 (17101) · LineageOS 16
+# OPPO A83 (17101)
+
+- [LineageOS 19.1 · Android 12L · Linux 4.9.337](los19/README.md) · [设备树](los19/device/oppo/a83_17101)
+- [LineageOS 16 · Android 9 · Linux 4.4.302](los16/device/oppo/a83_17101)
+
+## LineageOS 16
 
 OPPO A83 的 Android 9 设备配置、Vendor 提取与适配脚本、框架补丁及构建依赖清单。最后一次归档构建为 `16.0-20261128-UNOFFICIAL-a83_17101`，使用 eMMC system-as-root。
 

@@ -1,0 +1,18 @@
+--- a/bpfloader/BpfLoader.cpp
++++ b/bpfloader/BpfLoader.cpp
+@@ -112,6 +112,15 @@
+ }
+ 
+ int main() {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) {
++        ALOGI("Pre-4.9 kernel detected, skipping BPF program loading");
++        if (android::base::SetProperty("bpf.progs_loaded", "1") == false) {
++            ALOGE("Failed to set bpf.progs_loaded property");
++            return 1;
++        }
++        return 0;
++    }
++
+     // Load all ELF objects, create programs and maps, and pin them
+     for (const auto location : locations) {
+         createSysFsBpfSubDir(location.prefix);

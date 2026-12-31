@@ -1,0 +1,280 @@
+diff --git a/init/devices.cpp b/init/devices.cpp
+index ce6298a..b895321 100644
+--- a/init/devices.cpp
++++ b/init/devices.cpp
+@@ -491,6 +491,17 @@ void DeviceHandler::HandleUevent(const Uevent& uevent) {
+                    std::find(subsystems_.cbegin(), subsystems_.cend(), uevent.subsystem);
+                subsystem != subsystems_.cend()) {
+         devpath = subsystem->ParseDevPath(uevent);
++        // Give the A83 sensor nodes stable labels without exposing other input devices.
++        if (uevent.subsystem == "input" && StartsWith(devpath, "/dev/input/event")) {
++            std::string name;
++            if (android::base::ReadFileToString("/sys" + Dirname(uevent.path) + "/name", &name)) {
++                name = android::base::Trim(name);
++                if (name == "m_acc_input" || name == "m_alsps_input" ||
++                    name == "m_mag_input" || name == "m_step_c_input") {
++                    links.emplace_back("/dev/a83-sensors/" + name);
++                }
++            }
++        }
+     } else if (uevent.subsystem == "usb") {
+         if (!uevent.device_name.empty()) {
+             devpath = "/dev/" + uevent.device_name;
+diff --git a/init/first_stage_mount.cpp b/init/first_stage_mount.cpp
+index f5c10bb..ce3c684 100644
+--- a/init/first_stage_mount.cpp
++++ b/init/first_stage_mount.cpp
+@@ -16,12 +16,17 @@
+ 
+ #include "first_stage_mount.h"
+ 
++#include <fcntl.h>
+ #include <stdlib.h>
+ #include <sys/mount.h>
++#include <sys/stat.h>
++#include <sys/sysmacros.h>
+ #include <unistd.h>
+ 
+ #include <chrono>
++#include <cstdio>
+ #include <filesystem>
++#include <thread>
+ #include <map>
+ #include <memory>
+ #include <set>
+@@ -33,6 +38,8 @@
+ #include <android-base/logging.h>
+ #include <android-base/stringprintf.h>
+ #include <android-base/strings.h>
++#include <android-base/unique_fd.h>
++#include <cutils/android_reboot.h>
+ #include <fs_avb/fs_avb.h>
+ #include <fs_mgr.h>
+ #include <fs_mgr_dm_linear.h>
+@@ -44,6 +51,7 @@
+ 
+ #include "block_dev_initializer.h"
+ #include "devices.h"
++#include "reboot_utils.h"
+ #include "result.h"
+ #include "snapuserd_transition.h"
+ #include "switch_root.h"
+@@ -74,6 +82,181 @@ using namespace std::literals;
+ namespace android {
+ namespace init {
+ 
++namespace {
++
++bool MakeA83BlockNode(const std::string& sys, const std::string& node) {
++    std::string value;
++    unsigned int major_num, minor_num;
++    if (!android::base::ReadFileToString(sys + "/dev", &value) ||
++        sscanf(value.c_str(), "%u:%u", &major_num, &minor_num) != 2) {
++        LOG(ERROR) << "A83: could not read device numbers for " << node;
++        return false;
++    }
++    const auto dev = makedev(major_num, minor_num);
++    if (mknod(node.c_str(), S_IFBLK | 0600, dev) != 0) {
++        struct stat existing {};
++        if (errno != EEXIST || lstat(node.c_str(), &existing) != 0 ||
++            !S_ISBLK(existing.st_mode) || existing.st_rdev != dev) {
++            PLOG(ERROR) << "A83: unexpected block node " << node;
++            return false;
++        }
++    }
++    return true;
++}
++
++bool MountA83Emmc(bool integrated) {
++    constexpr char base[] = "/sys/block/mmcblk0";
++    constexpr struct {
++        const char* name;
++        const char* device;
++        const char* target;
++        unsigned long flags;
++        const char* options;
++    } partitions[] = {
++        {"system", "mmcblk0p34", "/system", MS_RDONLY | MS_NOATIME, "noload"},
++        {"vendor", "mmcblk0p38", "/vendor", MS_RDONLY | MS_NOATIME, "noload"},
++        {"userdata", "mmcblk0p36", "/data", MS_NOSUID | MS_NODEV | MS_NOATIME, nullptr},
++    };
++
++    std::string value;
++    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
++    for (;;) {
++        if (ReadFileToString(std::string(base) + "/device/type", &value) &&
++            ReadFileToString(std::string(base) +
++                             (integrated ? "/mmcblk0p36/uevent" : "/mmcblk0p38/uevent"), &value)) {
++            break;
++        }
++        if (std::chrono::steady_clock::now() >= deadline) {
++            LOG(ERROR) << "A83 eMMC: timed out waiting for built-in partitions";
++            return false;
++        }
++        std::this_thread::sleep_for(std::chrono::milliseconds(100));
++    }
++    if (!ReadFileToString(std::string(base) + "/device/type", &value) ||
++        android::base::Trim(value) != "MMC") {
++        LOG(ERROR) << "A83 eMMC: unexpected media type";
++        return false;
++    }
++    if (mkdir("/dev/block", 0755) < 0 && errno != EEXIST) {
++        PLOG(ERROR) << "A83 eMMC: mkdir /dev/block";
++        return false;
++    }
++    for (const auto& part : partitions) {
++        if (integrated && std::string(part.name) == "vendor") continue;
++        std::string sys = std::string(base) + "/" + part.device;
++        std::string node = std::string("/dev/block/") + part.device;
++        if (!ReadFileToString(sys + "/uevent", &value) ||
++            ("\n" + value + "\n").find(std::string("\nPARTNAME=") + part.name + "\n") ==
++                std::string::npos ||
++            !MakeA83BlockNode(sys, node)) {
++            LOG(ERROR) << "A83 eMMC: unexpected partition identity for " << node;
++            return false;
++        }
++    }
++    for (const auto& part : partitions) {
++        if (integrated && std::string(part.name) == "vendor") continue;
++        std::string node = std::string("/dev/block/") + part.device;
++        if (mount(node.c_str(), part.target, "ext4", part.flags, part.options) != 0) {
++            PLOG(ERROR) << "A83 eMMC: mount failed for " << part.target;
++            return false;
++        }
++        LOG(INFO) << "A83 eMMC: mounted " << node << " on " << part.target;
++    }
++    if (integrated) {
++        // Before SwitchRoot, the read-only system image is mounted at /system.
++        // Keep /vendor as a mount point so linker namespaces see vendor paths.
++        constexpr char source[] = "/system/system/vendor";
++        struct stat st {};
++        if (lstat(source, &st) != 0 || !S_ISDIR(st.st_mode) ||
++            access("/system/system/vendor/etc/vintf/manifest.xml", R_OK) != 0 ||
++            mount(source, "/vendor", nullptr, MS_BIND, nullptr) != 0) {
++            PLOG(ERROR) << "A83 eMMC: cannot bind integrated vendor";
++            return false;
++        }
++    }
++    return true;
++}
++
++bool MountA83Sd() {
++    using android::base::Trim;
++    constexpr char parent[] = "/sys/block/mmcblk1";
++    constexpr char disk[] = "/dev/block/mmcblk1";
++    std::string cid;
++    if (!ReadFileToString("/a83-sd-cid", &cid) || cid.size() != 32) return false;
++
++    std::string value;
++    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
++    for (;;) {
++        if (ReadFileToString(std::string(parent) + "/device/cid", &value) &&
++            ReadFileToString(std::string(parent) + "/mmcblk1p3/dev", &value)) {
++            break;
++        }
++        if (std::chrono::steady_clock::now() >= deadline) {
++            LOG(ERROR) << "A83 SD: timed out waiting for card and partitions";
++            return false;
++        }
++        std::this_thread::sleep_for(std::chrono::milliseconds(100));
++    }
++    const auto matches = [&](const std::string& path, const char* expected) {
++        return ReadFileToString(path, &value) && Trim(value) == expected;
++    };
++    if (!matches(std::string(parent) + "/device/type", "SD") ||
++        !matches(std::string(parent) + "/device/cid", cid.c_str()) ||
++        !matches(std::string(parent) + "/size", "122138624") ||
++        !matches(std::string(parent) + "/queue/logical_block_size", "512")) {
++        LOG(ERROR) << "A83 SD: unexpected media type, CID, or capacity";
++        return false;
++    }
++    if (mkdir("/dev/block", 0755) < 0 && errno != EEXIST) {
++        PLOG(ERROR) << "A83 SD: mkdir /dev/block";
++        return false;
++    }
++    if (!MakeA83BlockNode(parent, disk)) return false;
++    android::base::unique_fd sd(open(disk, O_RDONLY | O_CLOEXEC));
++    unsigned char mbr[512];
++    if (sd < 0 ||
++        TEMP_FAILURE_RETRY(pread(sd.get(), mbr, sizeof(mbr), 0)) !=
++            static_cast<ssize_t>(sizeof(mbr)) ||
++        mbr[440] != 0x01 || mbr[441] != 0x71 || mbr[442] != 0x31 || mbr[443] != 0xa8 ||
++        mbr[510] != 0x55 || mbr[511] != 0xaa) {
++        LOG(ERROR) << "A83 SD: expected MBR a8317101";
++        return false;
++    }
++    constexpr struct {
++        const char* suffix;
++        const char* start;
++        const char* size;
++        const char* target;
++        unsigned long flags;
++        const char* options;
++    } partitions[] = {
++        {"p1", "2048", "12582912", "/system", MS_RDONLY | MS_NOATIME, "noload"},
++        {"p2", "12584960", "4194304", "/vendor", MS_RDONLY | MS_NOATIME, "noload"},
++        {"p3", "16779264", "105359360", "/data", MS_NOSUID | MS_NODEV | MS_NOATIME, nullptr},
++    };
++    for (const auto& part : partitions) {
++        std::string sys = std::string(parent) + "/mmcblk1" + part.suffix;
++        std::string node = std::string(disk) + part.suffix;
++        if (!matches(sys + "/start", part.start) || !matches(sys + "/size", part.size) ||
++            !MakeA83BlockNode(sys, node)) {
++            LOG(ERROR) << "A83 SD: unexpected partition geometry for " << node;
++            return false;
++        }
++    }
++    LOG(INFO) << "A83 SD: selected card " << cid << " MBR a8317101";
++    for (const auto& part : partitions) {
++        std::string node = std::string(disk) + part.suffix;
++        if (mount(node.c_str(), part.target, "ext4", part.flags, part.options) != 0) {
++            PLOG(ERROR) << "A83 SD: mount failed for " << part.target;
++            return false;
++        }
++        LOG(INFO) << "A83 SD: mounted " << node << " on " << part.target;
++    }
++    return true;
++}
++
++}  // namespace
++
+ // Class Declarations
+ // ------------------
+ class FirstStageMount {
+@@ -875,6 +1058,36 @@ bool DoCreateDevices() {
+ 
+ // Mounts partitions specified by fstab in device tree.
+ bool DoFirstStageMount(bool create_devices) {
++    if (access("/a83-sar", F_OK) == 0) {
++        std::string mode;
++        std::string fstab;
++        if (!ReadFileToString("/a83-sar", &mode) || !ReadFileToString("/fstab.a83", &fstab)) {
++            LOG(ERROR) << "A83 SAR: failed to read /a83-sar or /fstab.a83";
++            RebootSystem(ANDROID_RB_RESTART2, "recovery");
++        }
++        mode = android::base::Trim(mode);
++        bool ok = false;
++        if (mode == "sd" && android::base::StartsWith(fstab, "/dev/block/mmcblk1p3 ")) {
++            ok = MountA83Sd();
++        } else if ((mode == "emmc" || mode == "emmc-integrated") &&
++                   android::base::StartsWith(fstab, "/dev/block/mmcblk0p36 ")) {
++            ok = MountA83Emmc(mode == "emmc-integrated");
++        } else {
++            LOG(ERROR) << "A83 SAR: invalid mode '" << mode << "' or mismatched fstab";
++        }
++        if (!ok || access("/system/system/bin/init", X_OK) != 0) {
++            LOG(ERROR) << "A83 SAR: first-stage mount failed, restarting into recovery";
++            RebootSystem(ANDROID_RB_RESTART2, "recovery");
++        }
++        SwitchRoot("/system");
++        if (chdir("/") != 0) {
++            PLOG(ERROR) << "A83 SAR: chdir / failed";
++            RebootSystem(ANDROID_RB_RESTART2, "recovery");
++        }
++        LOG(INFO) << "A83 SAR: switched root (" << mode << ")";
++        return true;
++    }
++
+     // Skips first stage mount if we're in recovery mode.
+     if (IsRecoveryMode()) {
+         LOG(INFO) << "First stage mount skipped (recovery mode)";

@@ -1,0 +1,51 @@
+diff --git a/service/java/com/android/server/wifi/WifiCountryCode.java b/service/java/com/android/server/wifi/WifiCountryCode.java
+index 0398200..cb35bfb 100644
+--- a/service/java/com/android/server/wifi/WifiCountryCode.java
++++ b/service/java/com/android/server/wifi/WifiCountryCode.java
+@@ -21,6 +21,7 @@ import static com.android.server.wifi.WifiSettingsConfigStore.WIFI_DEFAULT_COUNT
+ import android.annotation.NonNull;
+ import android.annotation.Nullable;
+ import android.content.Context;
++import android.os.Build;
+ import android.os.SystemProperties;
+ import android.telephony.TelephonyManager;
+ import android.text.TextUtils;
+@@ -332,6 +333,7 @@ public class WifiCountryCode {
+      * @return Returns true if the country code passed in is acceptable.
+      */
+     public boolean setTelephonyCountryCodeAndUpdate(String countryCode) {
++        boolean firstTelephonyCountry = mTelephonyCountryCode == null;
+         setTelephonyCountryCode(countryCode);
+         if (mOverrideCountryCode != null) {
+             Log.d(TAG, "Skip Telephony Country code update due to override country code set");
+@@ -339,7 +341,15 @@ public class WifiCountryCode {
+         }
+         // If wpa_supplicant is ready we set the country code now, otherwise it will be
+         // set once wpa_supplicant is ready.
+-        if (isReady()) {
++        // A83 can finish its first Wi-Fi association before the modem publishes its country.
++        // Apply that first code to an unconfigured single STA; defer later changes as usual.
++        boolean a83FirstStaCountry = "full_oppo6763_17101".equals(Build.BOARD)
++                && firstTelephonyCountry && mDriverCountryCode == null
++                && mTelephonyCountryCode != null && mTelephonyCountryCode.matches("[A-Z]{2}")
++                && mAmmToReadyForChangeMap.size() == 1
++                && mAmmToReadyForChangeMap.keySet().iterator().next()
++                        instanceof ConcreteClientModeManager;
++        if (isReady() || a83FirstStaCountry) {
+             updateCountryCode();
+         } else {
+             Log.d(TAG, "skip update supplicant not ready yet");
+diff --git a/service/java/com/android/server/wifi/WifiServiceImpl.java b/service/java/com/android/server/wifi/WifiServiceImpl.java
+index f23e108..fdfca98 100644
+--- a/service/java/com/android/server/wifi/WifiServiceImpl.java
++++ b/service/java/com/android/server/wifi/WifiServiceImpl.java
+@@ -447,7 +447,8 @@ public class WifiServiceImpl extends BaseWifiService {
+                         String countryCode = intent.getStringExtra(
+                                 TelephonyManager.EXTRA_NETWORK_COUNTRY);
+                         Log.d(TAG, "Country code changed to :" + countryCode);
+-                        mCountryCode.setTelephonyCountryCodeAndUpdate(countryCode);
++                        mWifiThreadRunner.post(
++                                () -> mCountryCode.setTelephonyCountryCodeAndUpdate(countryCode));
+                     }}, new IntentFilter(TelephonyManager.ACTION_NETWORK_COUNTRY_CHANGED));
+             mContext.registerReceiver(
+                     new BroadcastReceiver() {

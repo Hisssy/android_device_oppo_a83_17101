@@ -1,0 +1,29 @@
+# eMMC only. post-fs-data has created and labelled the work directories.
+service vendor.a83-calibration /vendor/bin/a83_calibration
+    disabled
+    oneshot
+    user root
+    group radio system
+    capabilities CHOWN
+    timeout_period 20
+
+service vendor.a83-seed /vendor/bin/a83_calibration --seed
+    disabled
+    oneshot
+    user root
+    group radio system
+    capabilities CHOWN
+    timeout_period 20
+
+# This event follows post-fs-data and precedes zygote-start and class_start core.
+on load_persist_props_action && property:vendor.a83.calibration=missing
+    mkdir /mnt/vendor/a83_nv 0700 root root
+    mkdir /mnt/vendor/a83_pf 0700 root root
+    mount ext4 /dev/block/platform/bootdevice/by-name/nvdata /mnt/vendor/a83_nv ro nosuid nodev noexec noload,context=u:object_r:a83_stock_cal:s0
+    mount ext4 /dev/block/platform/bootdevice/by-name/protect1 /mnt/vendor/a83_pf ro nosuid nodev noexec noload,context=u:object_r:a83_stock_cal:s0
+    exec_start vendor.a83-seed
+    umount /mnt/vendor/a83_pf
+    umount /mnt/vendor/a83_nv
+
+on load_bpf_programs && property:vendor.a83.calibration=ready
+    start nvram_daemon

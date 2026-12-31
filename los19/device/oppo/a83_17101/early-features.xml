@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<permissions>
+    <!-- FT8006 and NT36525 both expose ten independently tracked slots. -->
+    <feature name="android.hardware.touchscreen" />
+    <feature name="android.hardware.touchscreen.multitouch" />
+    <feature name="android.hardware.touchscreen.multitouch.distinct" />
+    <feature name="android.hardware.touchscreen.multitouch.jazzhand" />
+    <feature name="android.hardware.faketouch" />
+    <feature name="android.hardware.screen.portrait" />
+    <feature name="android.hardware.screen.landscape" />
+    <feature name="android.hardware.audio.output" />
+    <feature name="android.hardware.microphone" />
+
+    <!-- Rear OV13855. Keep the existing camera.any and front declarations. -->
+    <feature name="android.hardware.camera.autofocus" />
+    <feature name="android.hardware.camera.flash" />
+    <feature name="android.hardware.camera.capability.raw" />
+
+    <feature name="android.software.home_screen" />
+    <feature name="android.software.input_methods" />
+    <feature name="android.software.connectionservice" />
+
+    <!-- Android 12 spells FEATURE_NFC_BEAM "sofware". No NFC controller. -->
+    <unavailable-feature name="android.sofware.nfc.beam" />
+    <!-- Preserve the prototype SIP exclusions until SIP is validated. -->
+    <unavailable-feature name="android.software.sip" />
+    <unavailable-feature name="android.software.sip.voip" />
+    <!-- No vendor.lineage.health.IChargingControl HAL on A83. -->
+    <unavailable-feature name="org.lineageos.health" />
+</permissions>

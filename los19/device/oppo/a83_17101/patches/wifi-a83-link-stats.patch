@@ -1,0 +1,59 @@
+--- a/service/java/com/android/server/wifi/WifiVendorHal.java
++++ b/service/java/com/android/server/wifi/WifiVendorHal.java
+@@ -93,6 +93,7 @@
+ 
+ import java.util.ArrayList;
+ import java.util.HashMap;
++import java.util.HashSet;
+ import java.util.List;
+ import java.util.Set;
+ import java.util.stream.Collectors;
+@@ -272,6 +273,8 @@
+     // Vendor HAL HIDL interface objects.
+     private IWifiChip mIWifiChip;
+     private HashMap<String, IWifiStaIface> mIWifiStaIfaces = new HashMap<>();
++    // Guarded by sLock. ClientModeImpl uses interface packet counters on null.
++    private final HashSet<String> mNoLinkStats = new HashSet<>();
+     private HashMap<String, IWifiApIface> mIWifiApIfaces = new HashMap<>();
+     private static Context sContext;
+     private final HalDeviceManager mHalDeviceManager;
+@@ -441,6 +444,7 @@
+         public void onDestroyed(@NonNull String ifaceName) {
+             synchronized (sLock) {
+                 mIWifiStaIfaces.remove(ifaceName);
++                mNoLinkStats.remove(ifaceName);
+             }
+             if (mExternalListener != null) {
+                 mExternalListener.onDestroyed(ifaceName);
+@@ -520,6 +524,7 @@
+                 return boolResult(false);
+             }
+             mIWifiStaIfaces.remove(ifaceName);
++            mNoLinkStats.remove(ifaceName);
+             return true;
+         }
+     }
+@@ -819,6 +824,7 @@
+     private void clearState() {
+         mIWifiChip = null;
+         mIWifiStaIfaces.clear();
++        mNoLinkStats.clear();
+         mIWifiApIfaces.clear();
+         mDriverDescription = null;
+         mFirmwareDescription = null;
+@@ -1187,7 +1193,15 @@
+                 android.hardware.wifi.V1_5.IWifiStaIface iface =
+                         getWifiStaIfaceForV1_5Mockable(ifaceName);
+                 if (iface == null) return null;
++                if (mNoLinkStats.contains(ifaceName)) return null;
+                 iface.getLinkLayerStats_1_5((status, stats) -> {
++                    if (status.code == WifiStatusCode.ERROR_NOT_SUPPORTED) {
++                        // Volla 1.5 exposes the method on MT6763 without usable counters.
++                        // Retry on interface recreation. Transient failures remain retryable.
++                        mNoLinkStats.add(ifaceName);
++                        mLog.info("Link stats unsupported, using interface counters").flush();
++                        return;
++                    }
+                     if (!ok(status)) return;
+                     answer.value = stats;
+                 });

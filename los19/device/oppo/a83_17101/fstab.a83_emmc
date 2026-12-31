@@ -1,0 +1,2 @@
+/dev/block/mmcblk0p36 /data ext4 nosuid,nodev,noatime wait
+/dev/block/platform/bootdevice/by-name/para /misc emmc defaults defaults

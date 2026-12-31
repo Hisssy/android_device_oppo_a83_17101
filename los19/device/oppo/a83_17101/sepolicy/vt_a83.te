@@ -1,0 +1,48 @@
+type a83_vt, domain, coredomain;
+type a83_vt_exec, exec_type, system_file_type, file_type;
+type a83_vt_service, service_manager_type;
+type a83_vt_device, dev_type;
+
+type a83_vt_hal, domain;
+type a83_vt_hal_exec, exec_type, vendor_file_type, file_type;
+type a83_vt_socket, file_type;
+type a83_imsvt1_socket, file_type;
+type a83_vt_hwservice, hwservice_manager_type;
+
+init_daemon_domain(a83_vt)
+net_domain(a83_vt)
+binder_use(a83_vt)
+add_service(a83_vt, a83_vt_service)
+allow radio a83_vt_service:service_manager find;
+binder_call(radio, a83_vt)
+allow a83_vt radio_service:service_manager find;
+binder_call(a83_vt, radio)
+hal_client_domain(a83_vt, hal_omx)
+hal_client_domain(a83_vt, hal_graphics_allocator)
+get_prop(a83_vt, a83_ims_prop)
+
+init_daemon_domain(a83_vt_hal)
+net_domain(a83_vt_hal)
+hwbinder_use(a83_vt_hal)
+get_prop(a83_vt_hal, hwservicemanager_prop)
+get_prop(a83_vt_hal, a83_ims_prop)
+hwbinder_use(a83_vt)
+add_hwservice(a83_vt_hal, a83_vt_hwservice)
+allow a83_vt a83_vt_hwservice:hwservice_manager find;
+binder_call(a83_vt, a83_vt_hal)
+binder_call(a83_vt_hal, a83_vt)
+unix_socket_connect(a83_ims_ua, a83_vt, a83_vt_hal)
+unix_socket_connect(a83_vt_hal, a83_imsvt1, rild)
+
+allow { a83_imcb a83_vt } a83_vt_device:chr_file rw_file_perms;
+allow a83_vt video_device:chr_file rw_file_perms;
+allow a83_vt ion_device:chr_file { getattr open read ioctl };
+
+allow a83_vt { cameraserver_service mediaserver_service audioserver_service surfaceflinger_service power_service }:service_manager find;
+binder_call(a83_vt, cameraserver)
+binder_call(a83_vt, mediaserver)
+binder_call(a83_vt, mediacodec)
+binder_call(a83_vt, audioserver)
+binder_call(a83_vt, surfaceflinger)
+
+neverallow { a83_vt a83_vt_hal } dev_type:blk_file *;

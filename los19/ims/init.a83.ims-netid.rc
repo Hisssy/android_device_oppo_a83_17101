@@ -1,0 +1,2 @@
+on property:ril.a83.ims_netid=*
+    setprop vendor.a83.ims_netid ${ril.a83.ims_netid}

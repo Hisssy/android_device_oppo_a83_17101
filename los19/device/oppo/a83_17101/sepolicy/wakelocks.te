@@ -1,0 +1,2 @@
+type proc_a83_wakelocks, fs_type, proc_type;
+allow system_server proc_a83_wakelocks:file { getattr open read };

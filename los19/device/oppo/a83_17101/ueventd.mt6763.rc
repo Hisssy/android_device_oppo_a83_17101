@@ -1,0 +1,60 @@
+/dev/ion                 0666   system    graphics
+/dev/mobicore            0600   system    system
+/dev/mobicore-user       0600   system    system
+/dev/ged                 0666   system    graphics
+/dev/mali0               0666   system    graphics
+/dev/graphics/fb0        0660   root      graphics
+/dev/mtk_disp_mgr        0660   system    graphics
+/dev/mtk_cmdq            0660   system    graphics
+/dev/stpwmt              0660   system    system
+/dev/wmtdetect           0660   system    system
+/dev/wmtWifi             0660   wifi      wifi
+/dev/ccci_aud            0660   audio     audio
+/dev/ccci_raw_audio      0660   audio     audio
+/dev/ccci_fs             0660   radio     radio
+/dev/ccci_rpc            0660   radio     radio
+/dev/ccci_monitor        0660   radio     radio
+/dev/ccci_ccb_ctrl       0660   radio     radio
+/dev/ccci_imsm           0660   radio     radio
+/dev/ccci_imsc           0660   system    radio
+/dev/ccci_imsa           0660   system    radio
+/dev/ccci_imsv           0660   system    radio
+/dev/ccci_imsem          0660   system    radio
+/dev/ccci_imsdc          0660   system    radio
+/dev/ttyC0               0660   radio     radio
+/dev/ttyC2               0600   gps       gps
+/dev/ccci_ioctl*        0660   radio     radio
+/dev/CAM_CAL_DRV        0660   system    camera
+/dev/MAINAF             0660   system    camera
+/dev/camera-isp         0660   system    camera
+/dev/ccu                0660   system    camera
+/dev/kd_camera_hw       0660   system    camera
+/dev/flashlight          0660   system    camera
+/dev/mdp_sync            0660   system    graphics
+/dev/a83-sensors/*       0660   system    input
+/dev/gsensor             0660   system    system
+/dev/msensor             0660   system    system
+/dev/als_ps              0660   system    system
+
+/sys/class/misc/m_acc_misc    accactive     0660 root system
+/sys/class/misc/m_acc_misc    accdelay      0220 root system
+/sys/class/misc/m_alsps_misc  alsactive     0660 root system
+/sys/class/misc/m_alsps_misc  alsdelay      0220 root system
+/sys/class/misc/m_alsps_misc  psactive      0660 root system
+/sys/class/misc/m_mag_misc    magactive     0660 root system
+/sys/class/misc/m_mag_misc    magdelay      0220 root system
+/sys/class/misc/m_mag_misc    magoactive    0660 root system
+/sys/class/misc/m_mag_misc    magodelay     0220 root system
+/sys/class/misc/m_step_c_misc step_cactive  0660 root system
+/sys/class/misc/m_step_c_misc step_cbatch   0220 root system
+
+/dev/stpgps              0660   gps       gps
+
+/dev/Vcodec 0660 mediacodec camera
+/dev/MTK_SMI 0660 mediacodec root
+
+/dev/stpbt 0660 bluetooth bluetooth
+
+/sys/devices/platform/vibrator/leds/vibrator state    0660 system system
+/sys/devices/platform/vibrator/leds/vibrator duration 0660 system system
+/sys/devices/platform/vibrator/leds/vibrator activate 0660 system system

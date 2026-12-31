@@ -1,0 +1,14 @@
+diff --git a/service/java/com/android/server/wifi/ClientModeImpl.java b/service/java/com/android/server/wifi/ClientModeImpl.java
+index cff2c02..408b0b0 100644
+--- a/service/java/com/android/server/wifi/ClientModeImpl.java
++++ b/service/java/com/android/server/wifi/ClientModeImpl.java
+@@ -3908,7 +3908,8 @@ public class ClientModeImpl extends StateMachine implements ClientMode {
+             boolean matchLocationSensitiveInformation) {
+         // Defensive copy to avoid mutating the passed argument
+         final WifiConfiguration conf = new WifiConfiguration(currentWifiConfiguration);
+-        conf.BSSID = currentBssid;
++        // Internet agents match band-only specifiers. Keep their identity stable across APs.
++        conf.BSSID = matchLocationSensitiveInformation ? currentBssid : "00:00:00:00:00:00";
+         WifiNetworkAgentSpecifier wns =
+                 new WifiNetworkAgentSpecifier(conf,
+                         WifiNetworkSpecifier.getBand(mWifiInfo.getFrequency()),

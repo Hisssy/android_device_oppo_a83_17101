@@ -1,0 +1,30 @@
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+@@ -6789,7 +6789,26 @@ status_t AudioPolicyManager::checkAndSetVolume(IVolumeCurves &curves,
+         float voiceVolume;
+         // Force voice volume to max or mute for Bluetooth SCO as other attenuations are managed by the headset
+         if (isVoiceVolSrc) {
+-            voiceVolume = (float)index/(float)curves.getVolumeIndexMax();
++            const int maxIndex = curves.getVolumeIndexMax();
++            voiceVolume = (float)index/(float)maxIndex;
++            if (mEngine->getPhoneState() == AUDIO_MODE_IN_CALL && maxIndex > 0) {
++                audio_devices_t device = AUDIO_DEVICE_NONE;
++                if (deviceTypes.count(AUDIO_DEVICE_OUT_SPEAKER)) {
++                    device = AUDIO_DEVICE_OUT_SPEAKER;
++                } else if (deviceTypes.count(AUDIO_DEVICE_OUT_EARPIECE)) {
++                    device = AUDIO_DEVICE_OUT_EARPIECE;
++                }
++                if (device != AUDIO_DEVICE_NONE) {
++                    // The MTK primary stream uses an independent 0-7 speech gain index.
++                    constexpr int kMtkCallVolumeMax = 7;
++                    AudioParameter params;
++                    params.addInt(String8("volumeStreamType"), AUDIO_STREAM_VOICE_CALL);
++                    params.addInt(String8("volumeDevice"), device);
++                    params.addInt(String8("volumeIndex"),
++                                  (index * kMtkCallVolumeMax + maxIndex / 2) / maxIndex);
++                    mpClientInterface->setParameters(mPrimaryOutput->mIoHandle, params.toString(), delayMs);
++                }
++            }
+         } else {
+             voiceVolume = index == 0 ? 0.0 : 1.0;
+         }

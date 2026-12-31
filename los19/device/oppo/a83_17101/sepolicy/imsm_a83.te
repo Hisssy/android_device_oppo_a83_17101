@@ -1,0 +1,21 @@
+type a83_imsm, domain;
+type a83_imsm_exec, exec_type, vendor_file_type, file_type;
+type a83_imsm_device, dev_type;
+
+init_daemon_domain(a83_imsm)
+create_pty(a83_imsm)
+get_prop(a83_imsm, a83_nvram_prop)
+get_prop(a83_imsm, a83_ims_prop)
+
+allow a83_imsm self:capability { chown fowner net_admin };
+# IMSM configures kernel networking for the IMS bearer.
+allow a83_imsm self:netlink_route_socket { create connect write read nlmsg_read nlmsg_write };
+allow a83_imsm a83_imsm_device:chr_file rw_file_perms;
+allow a83_imsm a83_mux_device:dir rw_dir_perms;
+allow a83_imsm a83_mux_device:lnk_file create_file_perms;
+allow a83_imsm a83_imsm_devpts:chr_file setattr;
+
+allow rild a83_imsm_devpts:chr_file rw_file_perms;
+allowxperm rild a83_imsm_devpts:chr_file ioctl unpriv_tty_ioctls;
+
+neverallow a83_imsm dev_type:blk_file *;

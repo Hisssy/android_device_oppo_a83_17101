@@ -1,0 +1,14 @@
+--- a/services/core/java/com/android/server/BootReceiver.java
++++ b/services/core/java/com/android/server/BootReceiver.java
+@@ -161,6 +161,11 @@
+ 
+             }
+         }.start();
++
++        // init disables this tracing instance on older kernels.
++        if (!SystemProperties.getBoolean("bootreceiver.enable", true)) {
++            return;
++        }
+ 
+         FileDescriptor tracefd = null;
+         try {

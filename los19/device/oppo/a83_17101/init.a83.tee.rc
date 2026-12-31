@@ -1,0 +1,12 @@
+service a83.mobicore /vendor/bin/mcDriverDaemon -p /data/vendor/a83-tee/registry -p /vendor/app/mcRegistry
+    class core
+    user system
+    group system
+    setenv MC_AUTH_TOKEN_PATH /data/vendor/a83-tee/auth
+    disabled
+
+on post-fs-data
+    mkdir /data/vendor/a83-tee 0700 system system
+    mkdir /data/vendor/a83-tee/auth 0700 system system
+    mkdir /data/vendor/a83-tee/registry 0700 system system
+    start a83.mobicore

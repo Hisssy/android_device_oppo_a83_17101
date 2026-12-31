@@ -1,0 +1,6 @@
+vendor.mediatek.hardware.wifi.supplicant::ISupplicant u:object_r:hal_wifi_supplicant_hwservice:s0
+vendor.mediatek.hardware.radio::IRadio u:object_r:hal_telephony_hwservice:s0
+vendor.mediatek.hardware.radio::ISap u:object_r:hal_telephony_hwservice:s0
+vendor.mediatek.hardware.videotelephony::IVideoTelephony u:object_r:a83_vt_hwservice:s0
+
+vendor.mediatek.hardware.mms::IMms u:object_r:a83_mms_hwservice:s0

@@ -1,0 +1,16 @@
+--- a/service/src/com/android/server/ConnectivityService.java
++++ b/service/src/com/android/server/ConnectivityService.java
+@@ -868,9 +868,10 @@
+                 // TYPE_PROXY is only used on Wear
+                 addSupportedType(TYPE_PROXY);
+             }
+-            // Ethernet is often not specified in the configs, although many devices can use it via
+-            // USB host adapters. Add it as long as the ethernet service is here.
+-            if (ctx.getSystemService(Context.ETHERNET_SERVICE) != null) {
++            // Keep the lookup in sync with SystemServer's EthernetService startup condition.
++            if ((pm.hasSystemFeature(PackageManager.FEATURE_ETHERNET)
++                    || pm.hasSystemFeature(PackageManager.FEATURE_USB_HOST))
++                    && ctx.getSystemService(Context.ETHERNET_SERVICE) != null) {
+                 addSupportedType(TYPE_ETHERNET);
+             }
+ 

@@ -1,0 +1,168 @@
+diff --git a/server/FirewallController.cpp b/server/FirewallController.cpp
+index 35fd1e2..74daacf 100644
+--- a/server/FirewallController.cpp
++++ b/server/FirewallController.cpp
+@@ -93,7 +93,7 @@ int FirewallController::setupIptablesHooks(void) {
+     int res = flushRules();
+ 
+     // mUseBpfOwnerMatch should be removed, but it is still depended upon by test code.
+-    mUseBpfOwnerMatch = true;
++    mUseBpfOwnerMatch = android::bpf::isAtLeastKernelVersion(4, 9, 0);
+     if (mUseBpfOwnerMatch) {
+         return res;
+     }
+diff --git a/server/TrafficController.cpp b/server/TrafficController.cpp
+index 1f678cb..6795d25 100644
+--- a/server/TrafficController.cpp
++++ b/server/TrafficController.cpp
+@@ -256,6 +256,11 @@ Status TrafficController::start() {
+      * if the socket no longer exist
+      */
+ 
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) {
++        ALOGI("Pre-4.9 kernel detected, skipping BPF TrafficController startup");
++        return netdutils::status::ok;
++    }
++
+     RETURN_IF_NOT_OK(initMaps());
+ 
+     RETURN_IF_NOT_OK(initPrograms());
+@@ -306,6 +311,9 @@ Status TrafficController::start() {
+ }
+ 
+ int TrafficController::tagSocket(int sockFd, uint32_t tag, uid_t uid, uid_t callingUid) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) {
++        return legacy_tagSocket(sockFd, tag, uid);
++    }
+     std::lock_guard guard(mMutex);
+     if (uid != callingUid && !hasUpdateDeviceStatsPermission(callingUid)) {
+         return -EPERM;
+@@ -373,6 +381,9 @@ int TrafficController::tagSocket(int sockFd, uint32_t tag, uid_t uid, uid_t call
+ }
+ 
+ int TrafficController::untagSocket(int sockFd) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) {
++        return legacy_untagSocket(sockFd);
++    }
+     std::lock_guard guard(mMutex);
+     uint64_t sock_cookie = getSocketCookie(sockFd);
+ 
+@@ -386,6 +397,9 @@ int TrafficController::untagSocket(int sockFd) {
+ }
+ 
+ int TrafficController::setCounterSet(int counterSetNum, uid_t uid, uid_t callingUid) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) {
++        return legacy_setCounterSet(counterSetNum, uid);
++    }
+     if (counterSetNum < 0 || counterSetNum >= OVERFLOW_COUNTERSET) return -EINVAL;
+ 
+     std::lock_guard guard(mMutex);
+@@ -416,6 +430,9 @@ int TrafficController::setCounterSet(int counterSetNum, uid_t uid, uid_t calling
+ // is called inside removeUidsLocked() while holding mStatsLock. So it is safe
+ // to iterate and modify the stats maps.
+ int TrafficController::deleteTagData(uint32_t tag, uid_t uid, uid_t callingUid) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) {
++        return legacy_deleteTagData(tag, uid);
++    }
+     std::lock_guard guard(mMutex);
+     if (!hasUpdateDeviceStatsPermission(callingUid)) return -EPERM;
+ 
+@@ -479,6 +496,7 @@ int TrafficController::deleteTagData(uint32_t tag, uid_t uid, uid_t callingUid)
+ }
+ 
+ int TrafficController::addInterface(const char* name, uint32_t ifaceIndex) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) return 0;
+     IfaceValue iface;
+     if (ifaceIndex == 0) {
+         ALOGE("Unknown interface %s(%d)", name, ifaceIndex);
+@@ -496,6 +514,7 @@ int TrafficController::addInterface(const char* name, uint32_t ifaceIndex) {
+ 
+ Status TrafficController::updateOwnerMapEntry(UidOwnerMatchType match, uid_t uid, FirewallRule rule,
+                                               FirewallType type) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) return netdutils::status::ok;
+     std::lock_guard guard(mMutex);
+     if ((rule == ALLOW && type == ALLOWLIST) || (rule == DENY && type == DENYLIST)) {
+         RETURN_IF_NOT_OK(addRule(uid, match));
+@@ -553,6 +572,7 @@ Status TrafficController::addRule(uint32_t uid, UidOwnerMatchType match, uint32_
+ Status TrafficController::updateUidOwnerMap(const std::vector<uint32_t>& appUids,
+                                             UidOwnerMatchType matchType,
+                                             BandwidthController::IptOp op) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) return netdutils::status::ok;
+     std::lock_guard guard(mMutex);
+     for (uint32_t uid : appUids) {
+         if (op == BandwidthController::IptOpDelete) {
+@@ -569,6 +589,7 @@ Status TrafficController::updateUidOwnerMap(const std::vector<uint32_t>& appUids
+ 
+ int TrafficController::changeUidOwnerRule(ChildChain chain, uid_t uid, FirewallRule rule,
+                                           FirewallType type) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) return 0;
+     Status res;
+     switch (chain) {
+         case DOZABLE:
+@@ -597,6 +618,7 @@ int TrafficController::changeUidOwnerRule(ChildChain chain, uid_t uid, FirewallR
+ 
+ Status TrafficController::replaceRulesInMap(const UidOwnerMatchType match,
+                                             const std::vector<int32_t>& uids) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) return netdutils::status::ok;
+     std::lock_guard guard(mMutex);
+     std::set<int32_t> uidSet(uids.begin(), uids.end());
+     std::vector<uint32_t> uidsToDelete;
+@@ -621,6 +643,7 @@ Status TrafficController::replaceRulesInMap(const UidOwnerMatchType match,
+ 
+ Status TrafficController::addUidInterfaceRules(const int iif,
+                                                const std::vector<int32_t>& uidsToAdd) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) return netdutils::status::ok;
+     if (!iif) {
+         return statusFromErrno(EINVAL, "Interface rule must specify interface");
+     }
+@@ -636,6 +659,7 @@ Status TrafficController::addUidInterfaceRules(const int iif,
+ }
+ 
+ Status TrafficController::removeUidInterfaceRules(const std::vector<int32_t>& uidsToDelete) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) return netdutils::status::ok;
+     std::lock_guard guard(mMutex);
+ 
+     for (auto uid : uidsToDelete) {
+@@ -649,6 +673,7 @@ Status TrafficController::removeUidInterfaceRules(const std::vector<int32_t>& ui
+ 
+ int TrafficController::replaceUidOwnerMap(const std::string& name, bool isAllowlist __unused,
+                                           const std::vector<int32_t>& uids) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) return 0;
+     // FirewallRule rule = isAllowlist ? ALLOW : DENY;
+     // FirewallType type = isAllowlist ? ALLOWLIST : DENYLIST;
+     Status res;
+@@ -672,6 +697,7 @@ int TrafficController::replaceUidOwnerMap(const std::string& name, bool isAllowl
+ }
+ 
+ int TrafficController::toggleUidOwnerMap(ChildChain chain, bool enable) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) return 0;
+     std::lock_guard guard(mMutex);
+     uint32_t key = UID_RULES_CONFIGURATION_KEY;
+     auto oldConfiguration = mConfigurationMap.readValue(key);
+@@ -709,6 +735,7 @@ int TrafficController::toggleUidOwnerMap(ChildChain chain, bool enable) {
+ }
+ 
+ Status TrafficController::swapActiveStatsMap() {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) return netdutils::status::ok;
+     std::lock_guard guard(mMutex);
+ 
+     uint32_t key = CURRENT_STATS_MAP_CONFIGURATION_KEY;
+@@ -747,6 +774,7 @@ Status TrafficController::swapActiveStatsMap() {
+ }
+ 
+ void TrafficController::setPermissionForUids(int permission, const std::vector<uid_t>& uids) {
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) return;
+     std::lock_guard guard(mMutex);
+     if (permission == INetd::PERMISSION_UNINSTALLED) {
+         for (uid_t uid : uids) {
+@@ -822,6 +850,10 @@ const String16 TrafficController::DUMP_KEYWORD = String16("trafficcontroller");
+ void TrafficController::dump(DumpWriter& dw, bool verbose) {
+     std::lock_guard guard(mMutex);
+     ScopedIndent indentTop(dw);
++    if (!android::bpf::isAtLeastKernelVersion(4, 9, 0)) {
++        dw.println("TrafficController (BPF disabled on pre-4.9 kernel)");
++        return;
++    }
+     dw.println("TrafficController");
+ 
+     ScopedIndent indentPreBpfModule(dw);

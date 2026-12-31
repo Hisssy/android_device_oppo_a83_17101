@@ -1,0 +1,13 @@
+# Persistent settings are loaded after post-fs-data. Configure swap once,
+# before zygote-start. Zero deliberately has no swapon action.
+on load_bpf_programs && property:persist.sys.a83.zram_mb=512
+    swapon_all /vendor/etc/fstab.a83.zram.512
+
+on load_bpf_programs && property:persist.sys.a83.zram_mb=1024
+    swapon_all /vendor/etc/fstab.a83.zram
+
+on load_bpf_programs && property:persist.sys.a83.zram_mb=1536
+    swapon_all /vendor/etc/fstab.a83.zram.1536
+
+on load_bpf_programs && property:persist.sys.a83.zram_mb=2048
+    swapon_all /vendor/etc/fstab.a83.zram.2048

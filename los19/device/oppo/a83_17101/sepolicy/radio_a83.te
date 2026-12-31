@@ -1,0 +1,47 @@
+type a83_mux, domain;
+type a83_mux_exec, exec_type, vendor_file_type, file_type;
+type a83_modem_uart, dev_type;
+type a83_mux_device, dev_type;
+vendor_internal_prop(a83_mux_ready_prop)
+vendor_internal_prop(a83_ril_state_prop)
+vendor_internal_prop(a83_radio_capability_prop)
+vendor_restricted_prop(a83_ims_prop)
+vendor_restricted_prop(a83_ims_feature_prop)
+type a83_radio_data_file, file_type, data_file_type;
+
+init_daemon_domain(a83_mux)
+create_pty(a83_mux)
+set_prop(a83_mux, a83_mux_ready_prop)
+set_prop(vendor_init, a83_mux_ready_prop)
+
+allow a83_mux self:capability { chown fowner setuid };
+allow a83_mux a83_modem_uart:chr_file rw_file_perms;
+allow a83_mux a83_ccci_device:chr_file rw_file_perms;
+allow a83_mux a83_ccci_status:file r_file_perms;
+allow a83_mux a83_mux_device:dir rw_dir_perms;
+allow a83_mux a83_mux_device:lnk_file create_file_perms;
+allow a83_mux a83_mux_devpts:chr_file setattr;
+
+allow rild a83_mux_device:dir search;
+vndbinder_use(rild)
+allow rild a83_mux_device:lnk_file r_file_perms;
+allow rild a83_mux_devpts:chr_file rw_file_perms;
+allowxperm rild a83_mux_devpts:chr_file ioctl unpriv_tty_ioctls;
+allow rild a83_ccci_device:chr_file rw_file_perms;
+allow rild mnt_vendor_file:dir search;
+allow rild a83_modem_data_file:dir search;
+allow rild a83_modem_data_file:file r_file_perms;
+allow rild a83_radio_data_file:dir create_dir_perms;
+allow rild a83_radio_data_file:file create_file_perms;
+get_prop(rild, a83_mux_ready_prop)
+set_prop(vendor_init, a83_radio_capability_prop)
+get_prop(rild, a83_radio_capability_prop)
+set_prop(rild, a83_ril_state_prop)
+set_prop(vendor_init, a83_ims_prop)
+get_prop(rild, a83_ims_prop)
+get_prop(radio, a83_ims_prop)
+set_prop(rild, a83_ims_feature_prop)
+get_prop(radio, a83_ims_feature_prop)
+
+neverallow a83_mux dev_type:blk_file *;
+neverallow rild block_device:blk_file *;

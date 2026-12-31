@@ -1,0 +1,6 @@
+<resources>
+    <bool name="config_wifi5ghzSupport">true</bool>
+    <bool name="config_wifi_background_scan_support">true</bool>
+    <!-- Keep saved WPA2 profiles on PSK. The MT6763 stack rejects automatic SAE with status 31. -->
+    <bool name="config_wifiSaeUpgradeEnabled">false</bool>
+</resources>

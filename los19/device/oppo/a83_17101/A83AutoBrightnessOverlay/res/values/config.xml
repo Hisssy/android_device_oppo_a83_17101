@@ -1,0 +1,26 @@
+<resources>
+    <bool name="config_automatic_brightness_available">true</bool>
+
+    <!-- The zero-lux point is implicit. Values use the framework's 0–255 backlight scale. -->
+    <integer-array name="config_autoBrightnessLevels">
+        <item>5</item>
+        <item>20</item>
+        <item>80</item>
+        <item>200</item>
+        <item>500</item>
+        <item>1000</item>
+        <item>3000</item>
+        <item>10000</item>
+    </integer-array>
+    <integer-array name="config_autoBrightnessLcdBacklightValues">
+        <item>12</item>
+        <item>18</item>
+        <item>32</item>
+        <item>56</item>
+        <item>84</item>
+        <item>122</item>
+        <item>155</item>
+        <item>210</item>
+        <item>255</item>
+    </integer-array>
+</resources>

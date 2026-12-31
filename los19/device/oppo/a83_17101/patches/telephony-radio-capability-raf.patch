@@ -1,0 +1,12 @@
+diff --git a/src/java/com/android/internal/telephony/RIL.java b/src/java/com/android/internal/telephony/RIL.java
+--- a/src/java/com/android/internal/telephony/RIL.java
++++ b/src/java/com/android/internal/telephony/RIL.java
+@@ -4933,7 +4933,7 @@
+ 
+             halRc.session = rc.getSession();
+             halRc.phase = rc.getPhase();
+-            halRc.raf = rc.getRadioAccessFamily();
++            halRc.raf = convertToHalRadioAccessFamily(rc.getRadioAccessFamily());
+             halRc.logicalModemUuid = convertNullToEmptyString(rc.getLogicalModemUuid());
+             halRc.status = rc.getStatus();
+ 

@@ -1,0 +1,108 @@
+--- a/src/java/com/android/internal/telephony/SubscriptionController.java
++++ b/src/java/com/android/internal/telephony/SubscriptionController.java
+@@ -2864,36 +2864,7 @@
+                 throw new RuntimeException("setDefaultDataSubId called with DEFAULT_SUB_ID");
+             }
+ 
+-            ProxyController proxyController = ProxyController.getInstance();
+-            int len = TelephonyManager.from(mContext).getActiveModemCount();
+-            logdl("[setDefaultDataSubId] num phones=" + len + ", subId=" + subId);
+-
+-            if (SubscriptionManager.isValidSubscriptionId(subId)) {
+-                // Only re-map modems if the new default data sub is valid
+-                RadioAccessFamily[] rafs = new RadioAccessFamily[len];
+-                boolean atLeastOneMatch = false;
+-                for (int phoneId = 0; phoneId < len; phoneId++) {
+-                    Phone phone = PhoneFactory.getPhone(phoneId);
+-                    int raf;
+-                    int id = phone.getSubId();
+-                    if (id == subId) {
+-                        // TODO Handle the general case of N modems and M subscriptions.
+-                        raf = proxyController.getMaxRafSupported();
+-                        atLeastOneMatch = true;
+-                    } else {
+-                        // TODO Handle the general case of N modems and M subscriptions.
+-                        raf = proxyController.getMinRafSupported();
+-                    }
+-                    logdl("[setDefaultDataSubId] phoneId=" + phoneId + " subId=" + id + " RAF="
+-                            + raf);
+-                    rafs[phoneId] = new RadioAccessFamily(phoneId, raf);
+-                }
+-                if (atLeastOneMatch) {
+-                    proxyController.setRadioCapability(rafs);
+-                } else {
+-                    if (DBG) logdl("[setDefaultDataSubId] no valid subId's found - not updating.");
+-                }
+-            }
++            updateDataModemMapping(subId);
+ 
+             int previousDefaultSub = getDefaultSubId();
+             setGlobalSetting(Settings.Global.MULTI_SIM_DATA_CALL_SUBSCRIPTION, subId);
+@@ -2907,6 +2878,57 @@
+         }
+     }
+ 
++    private int mPendingDataSubId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
++
++    synchronized void onRadioCapabilityLoaded() {
++        if (SubscriptionManager.isValidSubscriptionId(mPendingDataSubId)) {
++            updateDataModemMapping(mPendingDataSubId);
++        }
++    }
++
++    private synchronized void updateDataModemMapping(int subId) {
++        ProxyController proxyController = ProxyController.getInstance();
++        int len = TelephonyManager.from(mContext).getActiveModemCount();
++        logdl("[setDefaultDataSubId] num phones=" + len + ", subId=" + subId);
++
++        mPendingDataSubId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
++        if (SubscriptionManager.isValidSubscriptionId(subId)) {
++            // MTK reports each slot separately. An unknown RAF can otherwise
++            // become the rollback target and leave both radios unavailable.
++            for (int i = 0; i < len; i++) {
++                if (PhoneFactory.getPhone(i).getRadioAccessFamily() == RadioAccessFamily.RAF_UNKNOWN) {
++                    mPendingDataSubId = subId;
++                    logdl("Deferring data modem mapping until RAF is known for phone " + i);
++                    return;
++                }
++            }
++            // Only re-map modems if the new default data sub is valid
++            RadioAccessFamily[] rafs = new RadioAccessFamily[len];
++            boolean atLeastOneMatch = false;
++            for (int phoneId = 0; phoneId < len; phoneId++) {
++                Phone phone = PhoneFactory.getPhone(phoneId);
++                int raf;
++                int id = phone.getSubId();
++                if (id == subId) {
++                    // TODO Handle the general case of N modems and M subscriptions.
++                    raf = proxyController.getMaxRafSupported();
++                    atLeastOneMatch = true;
++                } else {
++                    // TODO Handle the general case of N modems and M subscriptions.
++                    raf = proxyController.getMinRafSupported();
++                }
++                logdl("[setDefaultDataSubId] phoneId=" + phoneId + " subId=" + id + " RAF="
++                        + raf);
++                rafs[phoneId] = new RadioAccessFamily(phoneId, raf);
++            }
++            if (atLeastOneMatch) {
++                proxyController.setRadioCapability(rafs);
++            } else {
++                if (DBG) logdl("[setDefaultDataSubId] no valid subId's found - not updating.");
++            }
++        }
++    }
++
+     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
+     private void broadcastDefaultDataSubIdChanged(int subId) {
+         // Broadcast an Intent for default data sub change
+--- a/src/java/com/android/internal/telephony/GsmCdmaPhone.java
++++ b/src/java/com/android/internal/telephony/GsmCdmaPhone.java
+@@ -3203,6 +3203,7 @@
+                             "mRadioCapability");
+                 } else {
+                     radioCapabilityUpdated(rc, false);
++                    SubscriptionController.getInstance().onRadioCapabilityLoaded();
+                 }
+                 Rlog.d(LOG_TAG, "EVENT_GET_RADIO_CAPABILITY: phone rc: " + rc);
+                 break;

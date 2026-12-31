@@ -1,0 +1,61 @@
+genfscon proc /ged u:object_r:proc_a83_ged:s0
+genfscon proc /devinfo/lcd u:object_r:a83_camera_lcd_info:s0
+genfscon proc /mtk_cmdq u:object_r:a83_camera_cmdq:s0
+genfscon proc /mtk_jpeg u:object_r:a83_camera_jpeg:s0
+genfscon proc /oppoVersion/operatorName u:object_r:a83_sensor_board_proc:s0
+genfscon proc /devinfo/Sensor_accel u:object_r:a83_sensor_board_proc:s0
+genfscon sysfs /devices/platform/leds-mt65xx/leds u:object_r:sysfs_leds:s0
+genfscon sysfs /kernel/ccci/version u:object_r:a83_ccci_status:s0
+genfscon sysfs /kernel/ccci/lk_md u:object_r:a83_ccci_status:s0
+genfscon sysfs /kernel/ccci/kcfg_setting u:object_r:a83_ccci_status:s0
+genfscon sysfs /kernel/ccci/boot u:object_r:a83_ccci_boot:s0
+genfscon sysfs /devices/virtual/BOOT/BOOT/boot/boot_mode u:object_r:a83_audio_sysfs:s0
+genfscon sysfs /firmware/devicetree/base/chosen/atag,devinfo u:object_r:a83_board_devinfo:s0
+genfscon sysfs /devices/platform/bat_gm30/power_supply u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs /devices/platform/mt_charger/power_supply u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs /devices/virtual/misc/m_acc_misc u:object_r:a83_sensor_sysfs:s0
+genfscon sysfs /devices/virtual/misc/m_alsps_misc u:object_r:a83_sensor_sysfs:s0
+genfscon sysfs /devices/virtual/misc/m_mag_misc u:object_r:a83_sensor_sysfs:s0
+genfscon sysfs /devices/virtual/misc/m_step_c_misc u:object_r:a83_sensor_sysfs:s0
+genfscon sysfs /module/ged/parameters u:object_r:sysfs_a83_ged:s0
+
+genfscon proc /wakelocks u:object_r:proc_a83_wakelocks:s0
+
+genfscon sysfs /devices/platform/vibrator/leds/vibrator u:object_r:sysfs_vibrator:s0
+genfscon sysfs /class/leds/vibrator u:object_r:sysfs_vibrator:s0
+
+genfscon sysfs /class/thermal u:object_r:sysfs_thermal:s0
+genfscon sysfs /devices/virtual/thermal u:object_r:sysfs_thermal:s0
+# Linux 4.9 genfscon has no wildcards. Label only sensor names and readings.
+genfscon sysfs /devices/virtual/thermal/thermal_zone0/type u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone0/temp u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone1/type u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone1/temp u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone2/type u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone2/temp u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone3/type u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone3/temp u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone4/type u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone4/temp u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone5/type u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone5/temp u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone6/type u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone6/temp u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone7/type u:object_r:sysfs_a83_temperature:s0
+genfscon sysfs /devices/virtual/thermal/thermal_zone7/temp u:object_r:sysfs_a83_temperature:s0
+
+genfscon sysfs /devices/platform/mt_usb/musb-hdrc/udc/musb-hdrc u:object_r:sysfs_usb:s0
+
+genfscon sysfs /class/udc/musb-hdrc u:object_r:sysfs_usb:s0
+
+genfscon proc /mali/memtrack_gl u:object_r:proc_a83_memtrack:s0
+
+genfscon proc /ppm/policy/hard_userlimit_cpu_freq u:object_r:proc_a83_power_floor:s0
+
+genfscon sysfs /power/vcorefs/vcore_debug u:object_r:sysfs_a83_vcore_request:s0
+
+genfscon sysfs /power/vcorefs/interaction_boost u:object_r:sysfs_a83_vcore_interaction:s0
+genfscon proc /oppoVersion/prjVersion u:object_r:proc_a83_project:s0
+genfscon proc /oppoVersion/pcbVersion u:object_r:proc_a83_project:s0
+genfscon proc /oppoVersion/modemType u:object_r:proc_a83_project:s0
+genfscon sysfs /devices/platform/mtkfb@0/graphics/fb0/rgb u:object_r:sysfs_livedisplay_tuneable:s0

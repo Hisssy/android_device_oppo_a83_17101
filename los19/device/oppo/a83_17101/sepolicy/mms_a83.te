@@ -1,0 +1,18 @@
+type a83_mms, domain;
+type a83_mms_exec, exec_type, vendor_file_type, file_type;
+type a83_mms_hwservice, hwservice_manager_type;
+
+init_daemon_domain(a83_mms)
+hwbinder_use(a83_mms)
+add_hwservice(a83_mms, a83_mms_hwservice)
+hal_client_domain(a83_mms, hal_graphics_allocator)
+
+# Mali GPUAUX calls IMms from the app process when importing decoded buffers.
+allow untrusted_app_all a83_mms_hwservice:hwservice_manager find;
+binder_call(untrusted_app_all, a83_mms)
+allow a83_mms untrusted_app_all:fd use;
+
+allow a83_mms ion_device:chr_file rw_file_perms;
+allow a83_mms graphics_device:chr_file rw_file_perms;
+allow a83_mms proc_a83_ged:file { getattr open read ioctl };
+allowxperm a83_mms proc_a83_ged:file ioctl { 0x6764-0x6766 0x6769 };

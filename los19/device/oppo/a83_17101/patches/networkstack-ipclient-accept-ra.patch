@@ -1,0 +1,17 @@
+diff --git a/src/android/net/ip/IpClient.java b/src/android/net/ip/IpClient.java
+--- a/src/android/net/ip/IpClient.java
++++ b/src/android/net/ip/IpClient.java
+@@ -1218,10 +1218,11 @@ public class IpClient extends StateMachine {
+ 
+     private void setIpv6AcceptRa(int acceptRa) {
+         try {
+-            mNetd.setProcSysNet(INetd.IPV6, INetd.CONF, mInterfaceParams.name, "accept_ra",
++            // StoppedState can run before ClearingIpAddressesState sets mInterfaceParams.
++            mNetd.setProcSysNet(INetd.IPV6, INetd.CONF, mInterfaceName, "accept_ra",
+                     Integer.toString(acceptRa));
+         } catch (Exception e) {
+-            Log.e(mTag, "Failed to set accept_ra to " + acceptRa);
++            Log.e(mTag, "Failed to set accept_ra to " + acceptRa, e);
+         }
+     }
+ 

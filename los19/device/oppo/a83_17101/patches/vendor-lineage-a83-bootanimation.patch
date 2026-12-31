@@ -1,0 +1,24 @@
+diff --git a/bootanimation/Android.mk b/bootanimation/Android.mk
+index df4d9ad..46570c9 100644
+--- a/bootanimation/Android.mk
++++ b/bootanimation/Android.mk
+@@ -17,7 +17,7 @@
+ 
+ TARGET_GENERATED_BOOTANIMATION := $(TARGET_OUT_INTERMEDIATES)/BOOTANIMATION/bootanimation.zip
+ $(TARGET_GENERATED_BOOTANIMATION): INTERMEDIATES := $(TARGET_OUT_INTERMEDIATES)/BOOTANIMATION
+-$(TARGET_GENERATED_BOOTANIMATION): $(SOONG_ZIP)
++$(TARGET_GENERATED_BOOTANIMATION): $(SOONG_ZIP) vendor/lineage/bootanimation/desc.txt
+ 	@echo "Building bootanimation.zip"
+ 	@rm -rf $(dir $@)
+ 	@mkdir -p $(dir $@)
+diff --git a/bootanimation/desc.txt b/bootanimation/desc.txt
+index 5ddacd6..78df625 100644
+--- a/bootanimation/desc.txt
++++ b/bootanimation/desc.txt
+@@ -1,5 +1,2 @@
+ c 1 0 part0
+-c 0 0 part1
+-c 1 0 part2
+-c 1 1 part3
+-c 1 0 part4
++p 0 0 part1

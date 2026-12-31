@@ -1,0 +1,24 @@
+--- a/core/java/com/android/server/SystemConfig.java
++++ b/core/java/com/android/server/SystemConfig.java
+@@ -482,6 +482,21 @@
+         try {
+             readAllPermissions();
+             readPublicNativeLibrariesList();
++            if ("full_oppo6763_17101".equals(Build.BOARD)) {
++                // A.40 only exports the two step sensors on this assembly.
++                try {
++                    String operator = FileUtils.readTextFile(
++                            new File("/proc/oppoVersion/operatorName"), 32, null).trim();
++                    if (("35".equals(operator) || "36".equals(operator))
++                            && FileUtils.readTextFile(new File("/proc/devinfo/Sensor_accel"),
++                                    128, null).startsWith("Device version: lis2ds12\n")) {
++                        addFeature(PackageManager.FEATURE_SENSOR_STEP_COUNTER, 0);
++                        addFeature(PackageManager.FEATURE_SENSOR_STEP_DETECTOR, 0);
++                    }
++                } catch (IOException ignored) {
++                    // Older kernels and boards without an accelerometer.
++                }
++            }
+         } finally {
+             log.traceEnd();
+         }

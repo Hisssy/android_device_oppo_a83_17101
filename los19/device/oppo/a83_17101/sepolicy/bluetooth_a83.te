@@ -1,0 +1,8 @@
+type a83_stpbt_device, dev_type;
+
+allow hal_bluetooth_default a83_stpbt_device:chr_file rw_file_perms;
+get_prop(hal_bluetooth_default, a83_nvram_prop)
+allow hal_bluetooth_default mnt_vendor_file:dir search;
+allow hal_bluetooth_default a83_modem_data_file:dir search;
+allow hal_bluetooth_default a83_modem_data_file:file r_file_perms;
+get_prop(hal_bluetooth_default, a83_wmt_prop)

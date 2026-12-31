@@ -1,0 +1,37 @@
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/KeyguardBouncer.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/KeyguardBouncer.java
+@@ -419,6 +419,11 @@
+      * @see StatusBarKeyguardViewManager#onPanelExpansionChanged
+      */
+     public void setExpansion(float fraction) {
++        // showKeyguard() can synchronously collapse the panel before prepare().
++        // Do not consume the first visible transition or signal a spurious wakeup.
++        if (fraction == EXPANSION_VISIBLE && mKeyguardViewController == null) {
++            return;
++        }
+         float oldExpansion = mExpansion;
+         boolean expansionChanged = mExpansion != fraction;
+         mExpansion = fraction;
+--- a/packages/SystemUI/tests/src/com/android/systemui/statusbar/phone/KeyguardBouncerTest.java
++++ b/packages/SystemUI/tests/src/com/android/systemui/statusbar/phone/KeyguardBouncerTest.java
+@@ -207,6 +207,20 @@
+     }
+ 
+     @Test
++    public void testVisibleBeforePrepare_doesNotConsumeFirstShow() {
++        mBouncer.setExpansion(KeyguardBouncer.EXPANSION_VISIBLE);
++        verify(mFalsingCollector, never()).onBouncerShown();
++        verify(mExpansionCallback, never()).onFullyShown();
++
++        mBouncer.prepare();
++        mBouncer.setExpansion(KeyguardBouncer.EXPANSION_VISIBLE);
++        mBouncer.setExpansion(KeyguardBouncer.EXPANSION_VISIBLE);
++        verify(mFalsingCollector).onBouncerShown();
++        verify(mExpansionCallback).onFullyShown();
++        verify(mKeyguardHostViewController).onResume();
++    }
++
++    @Test
+     public void testSetExpansion_notifiesFalsingManager() {
+         mBouncer.ensureView();
+         mBouncer.setExpansion(0.5f);

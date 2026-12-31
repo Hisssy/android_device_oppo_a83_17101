@@ -1,0 +1,30 @@
+diff --git a/src/java/com/android/internal/telephony/RIL.java b/src/java/com/android/internal/telephony/RIL.java
+index 8429c49..d6387bc 100644
+--- a/src/java/com/android/internal/telephony/RIL.java
++++ b/src/java/com/android/internal/telephony/RIL.java
+@@ -1809,7 +1809,24 @@ public class RIL extends BaseCommands implements CommandsInterface {
+         android.hardware.radio.V1_0.DataProfileInfo dpi =
+                 new android.hardware.radio.V1_0.DataProfileInfo();
+ 
+-        dpi.profileId = dp.getProfileId();
++        int profileId = dp.getProfileId();
++        if (profileId < 0) {
++            int apnTypes = dp.getSupportedApnTypesBitmask();
++            if ((apnTypes & ApnSetting.TYPE_DEFAULT) != 0) {
++                profileId = android.hardware.radio.V1_0.DataProfileId.DEFAULT;
++            } else if ((apnTypes & ApnSetting.TYPE_IMS) != 0) {
++                profileId = android.hardware.radio.V1_0.DataProfileId.IMS;
++            } else if ((apnTypes & ApnSetting.TYPE_DUN) != 0) {
++                profileId = android.hardware.radio.V1_0.DataProfileId.TETHERED;
++            } else if ((apnTypes & ApnSetting.TYPE_FOTA) != 0) {
++                profileId = android.hardware.radio.V1_0.DataProfileId.FOTA;
++            } else if ((apnTypes & ApnSetting.TYPE_CBS) != 0) {
++                profileId = android.hardware.radio.V1_0.DataProfileId.CBS;
++            } else {
++                profileId = android.hardware.radio.V1_0.DataProfileId.DEFAULT;
++            }
++        }
++        dpi.profileId = profileId;
+         dpi.apn = dp.getApn();
+         dpi.protocol = ApnSetting.getProtocolStringFromInt(dp.getProtocolType());
+         dpi.roamingProtocol = ApnSetting.getProtocolStringFromInt(dp.getRoamingProtocolType());

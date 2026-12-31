@@ -1,0 +1,23 @@
+on post-fs-data
+    setprop vendor.gps.hide 1
+    mkdir /data/vendor/g 0770 gps gps
+    write /data/vendor/g/state 0
+    chown gps gps /data/vendor/g/state
+    chmod 0660 /data/vendor/g/state
+    start vendor.a83-agpsd
+    start vendor.a83-mnld
+
+on property:vendor.service.nvram_init=Ready
+    setprop vendor.gps.nvready Ready
+
+service vendor.a83-mnld /vendor/bin/mnld
+    class hal
+    user gps
+    group gps inet radio system
+    disabled
+
+service vendor.a83-agpsd /vendor/bin/mtk_agpsd
+    class hal
+    user gps
+    group gps inet
+    disabled

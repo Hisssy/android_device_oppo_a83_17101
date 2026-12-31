@@ -1,0 +1,3 @@
+frameworks/base frameworks-base-aapt2-rsp.patch
+external/doclava doclava-jar-uri.patch
+external/nanopb-c nanopb-utf8-argv.patch

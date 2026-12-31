@@ -1,0 +1,322 @@
+diff --git a/camera/device/3.2/default/Android.bp b/camera/device/3.2/default/Android.bp
+index a196291..27ed8ba 100644
+--- a/camera/device/3.2/default/Android.bp
++++ b/camera/device/3.2/default/Android.bp
+@@ -11,6 +11,7 @@ cc_library_shared {
+     name: "camera.device@3.2-impl",
+     defaults: ["hidl_defaults"],
+     proprietary: true,
++    include_dirs: ["system/media/private/camera/include"],
+     srcs: [
+         "CameraDevice.cpp",
+         "CameraDeviceSession.cpp",
+@@ -26,6 +27,7 @@ cc_library_shared {
+         "android.hardware.graphics.mapper@3.0",
+         "android.hardware.graphics.mapper@4.0",
+         "liblog",
++        "libdl",
+         "libgralloctypes",
+         "libhardware",
+         "libcamera_metadata",
+diff --git a/camera/device/3.2/default/CameraDeviceSession.cpp b/camera/device/3.2/default/CameraDeviceSession.cpp
+index 896c358..890e9f5 100644
+--- a/camera/device/3.2/default/CameraDeviceSession.cpp
++++ b/camera/device/3.2/default/CameraDeviceSession.cpp
+@@ -15,6 +15,10 @@
+  */
+ 
+ #define LOG_TAG "CamDevSession@3.2-impl"
++#include <android/dlext.h>
++#include <dlfcn.h>
++#include <stdlib.h>
++#include <string.h>
+ #include <android/log.h>
+ 
+ #include <set>
+@@ -23,6 +27,7 @@
+ #include <hardware/gralloc.h>
+ #include <hardware/gralloc1.h>
+ #include "CameraDeviceSession.h"
++#include <camera_metadata_hidden.h>
+ 
+ namespace android {
+ namespace hardware {
+@@ -287,8 +292,7 @@ Status CameraDeviceSession::importBuffer(int32_t streamId,
+     if (cbs.count(bufId) == 0) {
+         // Register a newly seen buffer
+         buffer_handle_t importedBuf = buf;
+-        sHandleImporter.importBuffer(importedBuf);
+-        if (importedBuf == nullptr) {
++        if (!sHandleImporter.importBuffer(importedBuf) || importedBuf == nullptr) {
+             ALOGE("%s: output buffer for stream %d is invalid!", __FUNCTION__, streamId);
+             return Status::INTERNAL_ERROR;
+         } else {
+@@ -1452,23 +1456,56 @@ status_t CameraDeviceSession::constructCaptureResult(CaptureResult& result,
+     }
+ 
+     result.outputBuffers.resize(numOutputBufs);
++    const bool legacy = getenv("A83_CAMERA_LEGACY") != nullptr;
+     for (size_t i = 0; i < numOutputBufs; i++) {
++        const auto& output = hal_result->output_buffers[i];
++        int releaseFence = output.release_fence;
++        if (legacy && output.status == CAMERA3_BUFFER_STATUS_OK &&
++                output.buffer != nullptr && *output.buffer != nullptr &&
++                output.stream->format == HAL_PIXEL_FORMAT_BLOB &&
++                (output.stream->data_space == HAL_DATASPACE_JFIF ||
++                 output.stream->data_space == HAL_DATASPACE_V0_JFIF)) {
++            using NormalizeJpeg = void (*)(buffer_handle_t, int*);
++            static const NormalizeJpeg normalizeJpeg = []() -> NormalizeJpeg {
++                using GetNamespace = android_namespace_t* (*)(const char*);
++                void* libdl = dlopen("libdl_android.so", RTLD_NOW | RTLD_LOCAL);
++                auto getNamespace = libdl == nullptr ? nullptr : reinterpret_cast<GetNamespace>(
++                        dlsym(libdl, "android_get_exported_namespace"));
++                auto* ns = getNamespace == nullptr ? nullptr : getNamespace("a83_camera");
++                if (libdl != nullptr) {
++                    dlclose(libdl);
++                }
++                if (ns == nullptr) {
++                    return nullptr;
++                }
++                const android_dlextinfo ext = {
++                    .flags = ANDROID_DLEXT_USE_NAMESPACE,
++                    .library_namespace = ns,
++                };
++                void* shim = android_dlopen_ext("liba83alloc.so", RTLD_NOW | RTLD_LOCAL, &ext);
++                return shim != nullptr ? reinterpret_cast<NormalizeJpeg>(
++                        dlsym(shim, "a83_normalize_jpeg")) : nullptr;
++            }();
++            if (normalizeJpeg != nullptr) {
++                normalizeJpeg(*output.buffer, &releaseFence);
++            }
++        }
+         result.outputBuffers[i].streamId =
+-                static_cast<Camera3Stream*>(hal_result->output_buffers[i].stream)->mId;
++                static_cast<Camera3Stream*>(output.stream)->mId;
+         result.outputBuffers[i].buffer = nullptr;
+-        if (hal_result->output_buffers[i].buffer != nullptr) {
++        if (output.buffer != nullptr) {
+             result.outputBuffers[i].bufferId = getCapResultBufferId(
+-                    *(hal_result->output_buffers[i].buffer),
++                    *(output.buffer),
+                     result.outputBuffers[i].streamId);
+         } else {
+             result.outputBuffers[i].bufferId = 0;
+         }
+ 
+-        result.outputBuffers[i].status = (BufferStatus) hal_result->output_buffers[i].status;
++        result.outputBuffers[i].status = (BufferStatus) output.status;
+         // skip acquire fence since it's of no use to camera service
+-        if (hal_result->output_buffers[i].release_fence != -1) {
++        if (releaseFence != -1) {
+             native_handle_t* handle = native_handle_create(/*numFds*/1, /*numInts*/0);
+-            handle->data[0] = hal_result->output_buffers[i].release_fence;
++            handle->data[0] = releaseFence;
+             result.outputBuffers[i].releaseFence = handle;
+         } else {
+             result.outputBuffers[i].releaseFence = nullptr;
+@@ -1506,10 +1543,44 @@ void CameraDeviceSession::sShrinkCaptureResult(
+         std::vector<::android::hardware::camera::common::V1_0::helper::CameraMetadata>* mds,
+         std::vector<const camera_metadata_t*>* physCamMdArray,
+         bool handlePhysCam) {
+-    *dst = *src;
++    const bool legacy = getenv("A83_CAMERA_LEGACY") != nullptr;
++    if (legacy && !handlePhysCam) {
++        // The A.40 callback structure ends before physical-camera metadata.
++        *dst = {};
++        dst->frame_number = src->frame_number;
++        dst->result = src->result;
++        dst->num_output_buffers = src->num_output_buffers;
++        dst->output_buffers = src->output_buffers;
++        dst->input_buffer = src->input_buffer;
++        dst->partial_result = src->partial_result;
++    } else {
++        *dst = *src;
++    }
+     // Reserve maximum number of entries to avoid metadata re-allocation.
+     mds->reserve(1 + (handlePhysCam ? src->num_physcam_metadata : 0));
+-    if (sShouldShrink(src->result)) {
++    // A.40 starts entries after a 36-byte header with no vendor ID.
++    constexpr uint32_t kA40HeaderSize = 36;
++    constexpr uint32_t kA40EntrySize = 16;
++    constexpr size_t kEntriesStartField = 20;
++    uint32_t entriesStart = 0;
++    if (legacy && src->result && get_camera_metadata_size(src->result) >= kA40HeaderSize) {
++        memcpy(&entriesStart, reinterpret_cast<const uint8_t*>(src->result) + kEntriesStartField,
++               sizeof(entriesStart));
++    }
++    if (entriesStart == kA40HeaderSize) {
++        dst->result = nullptr;
++        camera_metadata_t* metadata = nullptr;
++        if (get_camera_metadata_entry_count(src->result) == 0) {
++            metadata = allocate_camera_metadata(0, 0);
++        } else if (get_camera_metadata_size(src->result) >= kA40HeaderSize + kA40EntrySize) {
++            metadata = sCreateCompactCopy(src->result);
++        }
++        if (metadata != nullptr) {
++            set_camera_metadata_vendor_id(metadata, CAMERA_METADATA_INVALID_VENDOR_ID);
++            mds->emplace_back(metadata);
++            dst->result = mds->back().getAndLock();
++        }
++    } else if (sShouldShrink(src->result)) {
+         mds->emplace_back(sCreateCompactCopy(src->result));
+         dst->result = mds->back().getAndLock();
+     }
+diff --git a/camera/device/3.2/default/convert.cpp b/camera/device/3.2/default/convert.cpp
+index 628b7af..c74220f 100644
+--- a/camera/device/3.2/default/convert.cpp
++++ b/camera/device/3.2/default/convert.cpp
+@@ -16,6 +16,7 @@
+ 
+ #define LOG_TAG "android.hardware.camera.device@3.2-convert-impl"
+ #include <log/log.h>
++#include <stdlib.h>
+ 
+ #include "include/convert.h"
+ 
+@@ -107,6 +108,10 @@ void convertToHidl(const Camera3Stream* src, HalStream* dst) {
+             dst->consumerUsage = (BufferUsageFlags)halStream->consumerUsage;
+         }
+     }
++    if (src->stream_type == CAMERA3_STREAM_OUTPUT && getenv("A83_CAMERA_LEGACY") != nullptr) {
++        // The legacy HAL keeps its flag, but the platform allocator rejects it.
++        dst->producerUsage &= ~BufferUsageFlags{0x04000000};
++    }
+ }
+ 
+ void convertToHidl(const camera3_stream_configuration_t& src, HalStreamConfiguration* dst) {
+diff --git a/camera/device/3.3/default/convert.cpp b/camera/device/3.3/default/convert.cpp
+index ac17d83..8cb16d7 100644
+--- a/camera/device/3.3/default/convert.cpp
++++ b/camera/device/3.3/default/convert.cpp
+@@ -16,6 +16,7 @@
+ 
+ #define LOG_TAG "android.hardware.camera.device@3.3-convert-impl"
+ #include <log/log.h>
++#include <stdlib.h>
+ 
+ #include "include/convert.h"
+ 
+@@ -63,6 +64,9 @@ void convertToHidl(const Camera3Stream* src, HalStream* dst) {
+             dst->v3_2.consumerUsage = (BufferUsageFlags)halStream->v3_2.consumerUsage;
+         }
+     }
++    if (src->stream_type == CAMERA3_STREAM_OUTPUT && getenv("A83_CAMERA_LEGACY") != nullptr) {
++        dst->v3_2.producerUsage &= ~BufferUsageFlags{0x04000000};
++    }
+ }
+ 
+ void convertToHidl(const camera3_stream_configuration_t& src, HalStreamConfiguration* dst) {
+diff --git a/camera/provider/2.4/default/Android.bp b/camera/provider/2.4/default/Android.bp
+index bccd6cb..5f34d1c 100644
+--- a/camera/provider/2.4/default/Android.bp
++++ b/camera/provider/2.4/default/Android.bp
+@@ -32,6 +32,7 @@ cc_library_shared {
+         "camera.device@3.5-impl",
+         "libcamera_metadata",
+         "libcutils",
++        "libdl",
+         "libhardware",
+         "libhidlbase",
+         "liblog",
+diff --git a/camera/provider/2.4/default/LegacyCameraProviderImpl_2_4.cpp b/camera/provider/2.4/default/LegacyCameraProviderImpl_2_4.cpp
+index 4cff1b7..877175a 100644
+--- a/camera/provider/2.4/default/LegacyCameraProviderImpl_2_4.cpp
++++ b/camera/provider/2.4/default/LegacyCameraProviderImpl_2_4.cpp
+@@ -16,7 +16,10 @@
+ 
+ #define LOG_TAG "CamPrvdr@2.4-legacy"
+ //#define LOG_NDEBUG 0
++#include <android/dlext.h>
+ #include <android/log.h>
++#include <dlfcn.h>
++#include <unistd.h>
+ 
+ #include "LegacyCameraProviderImpl_2_4.h"
+ #include "CameraDevice_1_0.h"
+@@ -39,6 +42,54 @@ namespace implementation {
+ template struct CameraProvider<LegacyCameraProviderImpl_2_4>;
+ 
+ namespace {
++int loadCameraModule(camera_module_t** result) {
++    constexpr char kA83Hal[] = "/vendor/lib64/a83_camera/hw/camera.mt6763.so";
++    if (access(kA83Hal, F_OK) == -1 && errno == ENOENT) {
++        const hw_module_t* module = nullptr;
++        int ret = hw_get_module(CAMERA_HARDWARE_MODULE_ID, &module);
++        if (ret == 0) {
++            *result = reinterpret_cast<camera_module_t*>(const_cast<hw_module_t*>(module));
++        }
++        return ret;
++    }
++
++    using GetNamespace = android_namespace_t* (*)(const char*);
++    void* libdl = dlopen("libdl_android.so", RTLD_NOW | RTLD_LOCAL);
++    auto getNamespace = libdl == nullptr ? nullptr : reinterpret_cast<GetNamespace>(
++            dlsym(libdl, "android_get_exported_namespace"));
++    auto* legacy = getNamespace == nullptr ? nullptr : getNamespace("a83_camera");
++    if (libdl != nullptr) {
++        dlclose(libdl);
++    }
++    if (legacy == nullptr) {
++        ALOGE("A83 camera linker namespace is unavailable");
++        return -ENODEV;
++    }
++
++    const android_dlextinfo info = {
++        .flags = ANDROID_DLEXT_USE_NAMESPACE,
++        .library_namespace = legacy,
++    };
++    void* handle = android_dlopen_ext(kA83Hal, RTLD_NOW | RTLD_LOCAL, &info);
++    if (handle == nullptr) {
++        ALOGE("Could not load A83 camera HAL: %s", dlerror());
++        return -ENODEV;
++    }
++    auto* module = static_cast<camera_module_t*>(dlsym(handle, HAL_MODULE_INFO_SYM_AS_STR));
++    if (module == nullptr || module->common.tag != HARDWARE_MODULE_TAG ||
++        module->common.id == nullptr || strcmp(module->common.id, CAMERA_HARDWARE_MODULE_ID) != 0 ||
++        module->common.methods == nullptr || module->common.methods->open == nullptr ||
++        module->get_number_of_cameras == nullptr || module->get_camera_info == nullptr) {
++        ALOGE("Invalid A83 camera HAL module descriptor");
++        dlclose(handle);
++        return -EINVAL;
++    }
++
++    module->common.dso = handle;
++    *result = module;
++    return 0;
++}
++
+ // "device@<version>/legacy/<id>"
+ const std::regex kDeviceNameRE("device@([0-9]+\\.[0-9]+)/legacy/(.+)");
+ const char *kHAL3_4 = "3.4";
+@@ -267,8 +318,7 @@ LegacyCameraProviderImpl_2_4::~LegacyCameraProviderImpl_2_4() {}
+ 
+ bool LegacyCameraProviderImpl_2_4::initialize() {
+     camera_module_t *rawModule;
+-    int err = hw_get_module(CAMERA_HARDWARE_MODULE_ID,
+-            (const hw_module_t **)&rawModule);
++    int err = loadCameraModule(&rawModule);
+     if (err < 0) {
+         ALOGE("Could not load camera HAL module: %d (%s)", err, strerror(-err));
+         return true;
+@@ -313,6 +363,9 @@ bool LegacyCameraProviderImpl_2_4::initialize() {
+     }
+ 
+     mNumberOfLegacyCameras = mModule->getNumberOfCameras();
++    if (mNumberOfLegacyCameras == 0) {
++        ALOGW("The camera HAL reported no devices");
++    }
+     for (int i = 0; i < mNumberOfLegacyCameras; i++) {
+         struct camera_info info;
+         auto rc = mModule->getCameraInfo(i, &info);
+diff --git a/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service_64.rc b/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service_64.rc
+index a32dd46..c7fbb48 100644
+--- a/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service_64.rc
++++ b/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service_64.rc
+@@ -1,6 +1,7 @@
+ service vendor.camera-provider-2-4 /vendor/bin/hw/android.hardware.camera.provider@2.4-service_64
+     interface android.hardware.camera.provider@2.4::ICameraProvider legacy/0
+     class hal
++    setenv A83_CAMERA_LEGACY 1
+     user cameraserver
+     group audio camera input drmrpc
+     ioprio rt 4

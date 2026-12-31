@@ -1,0 +1,16 @@
+--- a/services/core/java/com/android/server/BootReceiver.java
++++ b/services/core/java/com/android/server/BootReceiver.java
+@@ -484,7 +484,13 @@
+         HashMap<String, Long> timestamps = readTimestamps();
+         try {
+             if (proto) {
++                // NativeTombstoneManager also scans existing files at every boot.
++                final String path = tombstone.getPath();
++                final long modified = tombstone.lastModified();
++                if (modified <= 0 || timestamps.getOrDefault(path, 0L) == modified
++                        || !db.isTagEnabled(TAG_TOMBSTONE_PROTO)) return;
+                 db.addFile(TAG_TOMBSTONE_PROTO, tombstone, 0);
++                timestamps.put(path, modified);
+             } else {
+                 final String headers = getBootHeadersToLogAndUpdate();
+                 addFileToDropBox(db, timestamps, headers, tombstone.getPath(), LOG_SIZE,

@@ -1,0 +1,51 @@
+--- a/services/core/java/com/android/server/net/NetworkPolicyManagerService.java
++++ b/services/core/java/com/android/server/net/NetworkPolicyManagerService.java
+@@ -1765,6 +1765,12 @@
+         }
+     };
+ 
++    // A.40 can publish an active subscription before its IMSI is readable.
++    // Retry a fresh snapshot; never reuse the previous SIM's identity.
++    private final Runnable mRetrySubscriptionIds = this::updateNetworksInternal;
++    @GuardedBy("mNetworkPoliciesSecondLock")
++    private int mSubscriptionRetries;
++
+     private void updateNetworksInternal() {
+         // Get all of our cross-process communication with telephony out of
+         // the way before we acquire internal locks.
+@@ -2082,6 +2088,7 @@
+         final List<SubscriptionInfo> subList = CollectionUtils.emptyIfNull(
+                 sm.getActiveSubscriptionInfoList());
+ 
++        boolean missingSubscriber = false;
+         final List<String[]> mergedSubscriberIdsList = new ArrayList();
+         final SparseArray<String> subIdToSubscriberId = new SparseArray<>(subList.size());
+         final SparseArray<PersistableBundle> subIdToCarrierConfig =
+@@ -2093,7 +2100,8 @@
+             if (!TextUtils.isEmpty(subscriberId)) {
+                 subIdToSubscriberId.put(tmSub.getSubscriptionId(), subscriberId);
+             } else {
+-                Slog.wtf(TAG, "Missing subscriberId for subId " + tmSub.getSubscriptionId());
++                missingSubscriber = true;
++                Slog.d(TAG, "Waiting for subscriberId for subId " + subId);
+             }
+ 
+             final String[] mergedSubscriberId = ArrayUtils.defeatNullable(
+@@ -2109,6 +2117,17 @@
+         }
+ 
+         synchronized (mNetworkPoliciesSecondLock) {
++            if (!missingSubscriber) {
++                mHandler.removeCallbacks(mRetrySubscriptionIds);
++                mSubscriptionRetries = 0;
++            } else if (!mHandler.hasCallbacks(mRetrySubscriptionIds)) {
++                if (mSubscriptionRetries < 5) {
++                    mHandler.postDelayed(mRetrySubscriptionIds, 1000L << mSubscriptionRetries++);
++                } else if (mSubscriptionRetries == 5) {
++                    mSubscriptionRetries++;
++                    Slog.w(TAG, "Subscriber identity still unavailable after retries");
++                }
++            }
+             mSubIdToSubscriberId.clear();
+             for (int i = 0; i < subIdToSubscriberId.size(); i++) {
+                 mSubIdToSubscriberId.put(subIdToSubscriberId.keyAt(i),

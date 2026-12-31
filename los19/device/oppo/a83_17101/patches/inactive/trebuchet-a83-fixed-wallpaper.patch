@@ -1,0 +1,36 @@
+diff --git a/quickstep/src/com/android/launcher3/statehandlers/DepthController.java b/quickstep/src/com/android/launcher3/statehandlers/DepthController.java
+index 3242d42..3e06384 100644
+--- a/quickstep/src/com/android/launcher3/statehandlers/DepthController.java
++++ b/quickstep/src/com/android/launcher3/statehandlers/DepthController.java
+@@ -178,7 +178,7 @@ public class DepthController implements StateHandler<LauncherState>,
+                     // To handle the case where window token is invalid during last setDepth call.
+                     IBinder windowToken = mLauncher.getRootView().getWindowToken();
+                     if (windowToken != null) {
+-                        mWallpaperManager.setWallpaperZoomOut(windowToken, mDepth);
++                        setWallpaperZoom(windowToken, mDepth);
+                     }
+                     onAttached();
+                 }
+@@ -313,7 +313,7 @@ public class DepthController implements StateHandler<LauncherState>,
+         depth = Math.max(depth, mOverlayScrollProgress);
+         IBinder windowToken = mLauncher.getRootView().getWindowToken();
+         if (windowToken != null) {
+-            mWallpaperManager.setWallpaperZoomOut(windowToken, depth);
++            setWallpaperZoom(windowToken, depth);
+         }
+ 
+         if (supportsBlur) {
+@@ -346,6 +346,13 @@ public class DepthController implements StateHandler<LauncherState>,
+         return true;
+     }
+ 
++    private void setWallpaperZoom(IBinder windowToken, float depth) {
++        LauncherState state = mLauncher.getStateManager().getState();
++        boolean fixedWallpaper = (state == LauncherState.NORMAL || state == LauncherState.ALL_APPS)
++                && SystemProperties.getBoolean("debug.a83.wallpaper.fixed_zoom", false);
++        mWallpaperManager.setWallpaperZoomOut(windowToken, fixedWallpaper ? 1f : depth);
++    }
++
+     @Override
+     public void onMultiWindowModeChanged(boolean isInMultiWindowMode) {
+         mIgnoreStateChangesDuringMultiWindowAnimation = true;

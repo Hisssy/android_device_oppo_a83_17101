@@ -1,0 +1,44 @@
+on post-fs
+    setprop ro.vendor.md_auto_setup_ims 1
+    setprop persist.vendor.ims_support 1
+    setprop persist.vendor.volte_support 1
+    setprop persist.vendor.mims_support 2
+    # LOS supplies its capability decisions through the Android IMS framework.
+    setprop persist.vendor.mtk_dynamic_ims_switch 0
+
+on property:vendor.a83.radio_ready=1 && property:vendor.a83.radio_trial=1 && property:vendor.a83.md1_trial=1
+    start volte_imsm_93
+    start vendor.volte_stack
+    start vendor.volte_ua
+    start vendor.volte_imcb
+
+on property:vendor.a83.radio_trial=0
+    stop vendor.volte_imcb
+    stop vendor.volte_ua
+    stop vendor.volte_stack
+
+service vendor.volte_stack /vendor/bin/volte_stack
+    class main
+    socket volte_stack stream 660 root system
+    user root
+    group system radio inet log
+    disabled
+    oneshot
+
+service vendor.volte_ua /vendor/bin/volte_ua
+    class main
+    socket volte_ua stream 660 root system
+    user root
+    group system radio inet log
+    disabled
+    oneshot
+
+service vendor.volte_imcb /vendor/bin/volte_imcb
+    class main
+    socket volte_imsa1 stream 660 root radio
+    socket volte_imsa2 stream 660 root radio
+    socket volte_ut stream 660 root radio
+    user root
+    group system radio inet log
+    disabled
+    oneshot

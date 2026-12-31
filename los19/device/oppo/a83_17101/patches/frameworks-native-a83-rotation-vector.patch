@@ -1,0 +1,148 @@
+diff --git a/services/sensorservice/RotationVectorSensor.cpp b/services/sensorservice/RotationVectorSensor.cpp
+index f2ea02e..65be20e 100644
+--- a/services/sensorservice/RotationVectorSensor.cpp
++++ b/services/sensorservice/RotationVectorSensor.cpp
+@@ -27,8 +27,8 @@
+ namespace android {
+ // ---------------------------------------------------------------------------
+ 
+-RotationVectorSensor::RotationVectorSensor(int mode) :
+-      mMode(mode) {
++RotationVectorSensor::RotationVectorSensor(int mode, bool geomagneticFallback) :
++      mMode(mode), mGeomagneticFallback(geomagneticFallback) {
+     const sensor_t sensor = {
+         .name       = getSensorName(),
+         .vendor     = "AOSP",
+@@ -37,7 +37,7 @@ RotationVectorSensor::RotationVectorSensor(int mode) :
+         .type       = getSensorType(),
+         .maxRange   = 1,
+         .resolution = 1.0f / (1<<24),
+-        .power      = mSensorFusion.getPowerUsage(),
++        .power      = mSensorFusion.getPowerUsage(mMode),
+         .minDelay   = mSensorFusion.getMinDelay(),
+     };
+     mSensor = Sensor(&sensor);
+@@ -54,6 +54,7 @@ bool RotationVectorSensor::process(sensors_event_t* outEvent,
+             outEvent->data[1] = q.y;
+             outEvent->data[2] = q.z;
+             outEvent->data[3] = q.w;
++            if (mGeomagneticFallback) outEvent->data[4] = -1.0f;
+             outEvent->sensor = getSensorToken();
+             outEvent->type = getSensorType();
+             return true;
+@@ -63,14 +64,22 @@ bool RotationVectorSensor::process(sensors_event_t* outEvent,
+ }
+ 
+ status_t RotationVectorSensor::activate(void* ident, bool enabled) {
+-    return mSensorFusion.activate(mMode, ident, enabled);
++    if (!mGeomagneticFallback) return mSensorFusion.activate(mMode, ident, enabled);
++    if (enabled) return mSensorFusion.activate(mMode, &mFallbackClients[ident], true);
++    auto client = mFallbackClients.find(ident);
++    if (client == mFallbackClients.end()) return NO_ERROR;
++    const status_t result = mSensorFusion.activate(mMode, &client->second, false);
++    mFallbackClients.erase(client);
++    return result;
+ }
+ 
+ status_t RotationVectorSensor::setDelay(void* ident, int /*handle*/, int64_t ns) {
++    if (mGeomagneticFallback) ident = &mFallbackClients[ident];
+     return mSensorFusion.setDelay(mMode, ident, ns);
+ }
+ 
+ int RotationVectorSensor::getSensorType() const {
++    if (mGeomagneticFallback) return SENSOR_TYPE_ROTATION_VECTOR;
+     switch(mMode) {
+         case FUSION_9AXIS:
+             return SENSOR_TYPE_ROTATION_VECTOR;
+@@ -85,6 +94,7 @@ int RotationVectorSensor::getSensorType() const {
+ }
+ 
+ const char* RotationVectorSensor::getSensorName() const {
++    if (mGeomagneticFallback) return "A83 Geomagnetic Rotation Vector";
+     switch(mMode) {
+         case FUSION_9AXIS:
+             return "Rotation Vector Sensor";
+@@ -99,6 +109,7 @@ const char* RotationVectorSensor::getSensorName() const {
+ }
+ 
+ int RotationVectorSensor::getSensorToken() const {
++    if (mGeomagneticFallback) return '_arv';
+     switch(mMode) {
+         case FUSION_9AXIS:
+             return '_rov';
+diff --git a/services/sensorservice/RotationVectorSensor.h b/services/sensorservice/RotationVectorSensor.h
+index 34deaa9..d1abc5e 100644
+--- a/services/sensorservice/RotationVectorSensor.h
++++ b/services/sensorservice/RotationVectorSensor.h
+@@ -17,6 +17,7 @@
+ #ifndef ANDROID_ROTATION_VECTOR_SENSOR_H
+ #define ANDROID_ROTATION_VECTOR_SENSOR_H
+ 
++#include <map>
+ #include <stdint.h>
+ #include <sys/types.h>
+ 
+@@ -34,7 +35,7 @@ namespace android {
+ 
+ class RotationVectorSensor : public VirtualSensor {
+ public:
+-    explicit RotationVectorSensor(int mode = FUSION_9AXIS);
++    explicit RotationVectorSensor(int mode = FUSION_9AXIS, bool geomagneticFallback = false);
+     virtual bool process(sensors_event_t* outEvent, const sensors_event_t& event) override;
+     virtual status_t activate(void* ident, bool enabled) override;
+     virtual status_t setDelay(void* ident, int handle, int64_t ns) override;
+@@ -44,6 +45,11 @@ protected:
+     int getSensorType() const;
+     const char* getSensorName() const ;
+     int getSensorToken() const ;
++
++private:
++    const bool mGeomagneticFallback;
++    // Keep a client's type 11 and type 20 registrations independent.
++    std::map<void*, char> mFallbackClients;
+ };
+ 
+ class GameRotationVectorSensor : public RotationVectorSensor {
+diff --git a/services/sensorservice/SensorService.cpp b/services/sensorservice/SensorService.cpp
+index bdbae7b..ea21ebf 100644
+--- a/services/sensorservice/SensorService.cpp
++++ b/services/sensorservice/SensorService.cpp
+@@ -164,6 +164,9 @@ void SensorService::onFirstRef() {
+         sensor_t const* list;
+         ssize_t count = dev.getSensorList(&list);
+         if (count > 0) {
++            char board[PROPERTY_VALUE_MAX];
++            property_get("ro.product.board", board, "");
++            const bool a83 = !strcmp(board, "full_oppo6763_17101");
+             ssize_t orientationIndex = -1;
+             bool hasGyro = false, hasAccel = false, hasMag = false;
+             uint32_t virtualSensorsNeeds =
+@@ -195,7 +198,8 @@ void SensorService::onFirstRef() {
+                     case SENSOR_TYPE_ROTATION_VECTOR:
+                     case SENSOR_TYPE_GEOMAGNETIC_ROTATION_VECTOR:
+                     case SENSOR_TYPE_GAME_ROTATION_VECTOR:
+-                        if (IGNORE_HARDWARE_FUSION) {
++                        if (IGNORE_HARDWARE_FUSION ||
++                            (a83 && list[i].type == SENSOR_TYPE_ROTATION_VECTOR)) {
+                             useThisSensor = false;
+                         } else {
+                             virtualSensorsNeeds &= ~(1<<list[i].type);
+@@ -224,7 +228,7 @@ void SensorService::onFirstRef() {
+                 bool needRotationVector =
+                         (virtualSensorsNeeds & (1<<SENSOR_TYPE_ROTATION_VECTOR)) != 0;
+ 
+-                registerSensor(new RotationVectorSensor(), !needRotationVector, true);
++                if (!a83) registerSensor(new RotationVectorSensor(), !needRotationVector, true);
+                 registerSensor(new OrientationSensor(), !needRotationVector, true);
+ 
+                 // virtual debugging sensors are not for user
+@@ -247,6 +251,9 @@ void SensorService::onFirstRef() {
+             }
+ 
+             if (hasAccel && hasMag) {
++                if (a83) {
++                    registerSensor(new RotationVectorSensor(FUSION_NOGYRO, true), false, true);
++                }
+                 bool needGeoMagRotationVector =
+                         (virtualSensorsNeeds & (1<<SENSOR_TYPE_GEOMAGNETIC_ROTATION_VECTOR)) != 0;
+                 registerSensor(new GeoMagRotationVectorSensor(), !needGeoMagRotationVector, true);

@@ -1,0 +1,118 @@
+diff --git a/sensors/1.0/default/Sensors.cpp b/sensors/1.0/default/Sensors.cpp
+index 1100dd6..8cc4dab 100644
+--- a/sensors/1.0/default/Sensors.cpp
++++ b/sensors/1.0/default/Sensors.cpp
+@@ -14,6 +14,11 @@
+  * limitations under the License.
+  */
+ 
++#include <android-base/file.h>
++#include <android-base/properties.h>
++#include <android-base/unique_fd.h>
++#include <fcntl.h>
++
+ #include "Sensors.h"
+ #include "convert.h"
+ #include "multihal.h"
+@@ -95,7 +100,11 @@ Sensors::Sensors()
+ 
+     // Require all the old HAL APIs to be present except for injection, which
+     // is considered optional.
+-    CHECK_GE(getHalDeviceVersion(), SENSORS_DEVICE_API_VERSION_1_3);
++    const int version = getHalDeviceVersion();
++    const bool a83Legacy = version == SENSORS_DEVICE_API_VERSION_1_0 &&
++            android::base::GetProperty("ro.product.board", "") == "full_oppo6763_17101" &&
++            mSensorDevice->batch != nullptr && mSensorDevice->flush != nullptr;
++    CHECK(version >= SENSORS_DEVICE_API_VERSION_1_3 || a83Legacy);
+ 
+     if (getHalDeviceVersion() == SENSORS_DEVICE_API_VERSION_1_4) {
+         if (mSensorDevice->inject_sensor_data == nullptr) {
+@@ -117,15 +126,30 @@ Return<void> Sensors::getSensorsList(getSensorsList_cb _hidl_cb) {
+     sensor_t const *list;
+     size_t count = mSensorModule->get_sensors_list(mSensorModule, &list);
+ 
++    // The A.40 HAL falls back to a generic list without /proc/oppoVersion.
++    // This board has no gyro. SensorService supplies rotation from accel + mag.
++    const bool a83 = getHalDeviceVersion() == SENSORS_DEVICE_API_VERSION_1_0 &&
++            android::base::GetProperty("ro.product.board", "") == "full_oppo6763_17101";
++    std::string accel, op;
++    const bool steps = a83 && android::base::ReadFileToString("/proc/devinfo/Sensor_accel", &accel)
++            && accel.find("Device version: lis2ds12\n") == 0
++            && android::base::ReadFileToString("/proc/oppoVersion/operatorName", &op)
++            && (op == "35" || op == "36" || op == "35\n" || op == "36\n");
+     hidl_vec<SensorInfo> out;
+     out.resize(count);
+-
++    size_t used = 0;
+     for (size_t i = 0; i < count; ++i) {
+-        const sensor_t *src = &list[i];
+-        SensorInfo *dst = &out[i];
+-
+-        convertFromSensor(*src, dst);
++        const int type = list[i].type;
++        if (a83 && (type == SENSOR_TYPE_GYROSCOPE || type == SENSOR_TYPE_GRAVITY ||
++                    type == SENSOR_TYPE_LINEAR_ACCELERATION || type == SENSOR_TYPE_ROTATION_VECTOR)) {
++            continue;
++        }
++        if (a83 && !steps && (type == SENSOR_TYPE_STEP_COUNTER || type == SENSOR_TYPE_STEP_DETECTOR)) {
++            continue;
++        }
++        convertFromSensor(list[i], &out[used++]);
+     }
++    if (used != count) out.resize(used);
+ 
+     _hidl_cb(out);
+ 
+@@ -235,6 +251,22 @@ Return<Result> Sensors::batch(
+         int32_t sensor_handle,
+         int64_t sampling_period_ns,
+         int64_t max_report_latency_ns) {
++    if (getHalDeviceVersion() == SENSORS_DEVICE_API_VERSION_1_0) {
++        const sensor_t* list = nullptr;
++        const int count = mSensorModule->get_sensors_list(mSensorModule, &list);
++        for (int i = 0; i < count; ++i) {
++            if (list[i].handle == sensor_handle && list[i].type == SENSOR_TYPE_ACCELEROMETER) {
++                android::base::unique_fd delay(
++                        TEMP_FAILURE_RETRY(open("/sys/class/misc/m_acc_misc/accdelay",
++                                                O_WRONLY | O_CLOEXEC)));
++                if (delay == -1) return ResultFromStatus(-errno);
++                if (!android::base::WriteStringToFd(std::to_string(sampling_period_ns), delay)) {
++                    return ResultFromStatus(-errno);
++                }
++                return Result::OK;
++            }
++        }
++    }
+     return ResultFromStatus(
+             mSensorDevice->batch(
+                 mSensorDevice,
+@@ -263,7 +295,8 @@ Return<Result> Sensors::injectSensorData(const Event& event) {
+ 
+ Return<void> Sensors::registerDirectChannel(
+         const SharedMemInfo& mem, registerDirectChannel_cb _hidl_cb) {
+-    if (mSensorDevice->register_direct_channel == nullptr
++    if (getHalDeviceVersion() < SENSORS_DEVICE_API_VERSION_1_3
++            || mSensorDevice->register_direct_channel == nullptr
+             || mSensorDevice->config_direct_report == nullptr) {
+         // HAL does not support
+         _hidl_cb(Result::INVALID_OPERATION, -1);
+@@ -288,7 +321,8 @@ Return<void> Sensors::registerDirectChannel(
+ }
+ 
+ Return<Result> Sensors::unregisterDirectChannel(int32_t channelHandle) {
+-    if (mSensorDevice->register_direct_channel == nullptr
++    if (getHalDeviceVersion() < SENSORS_DEVICE_API_VERSION_1_3
++            || mSensorDevice->register_direct_channel == nullptr
+             || mSensorDevice->config_direct_report == nullptr) {
+         // HAL does not support
+         return Result::INVALID_OPERATION;
+@@ -302,7 +336,8 @@ Return<Result> Sensors::unregisterDirectChannel(int32_t channelHandle) {
+ Return<void> Sensors::configDirectReport(
+         int32_t sensorHandle, int32_t channelHandle, RateLevel rate,
+         configDirectReport_cb _hidl_cb) {
+-    if (mSensorDevice->register_direct_channel == nullptr
++    if (getHalDeviceVersion() < SENSORS_DEVICE_API_VERSION_1_3
++            || mSensorDevice->register_direct_channel == nullptr
+             || mSensorDevice->config_direct_report == nullptr) {
+         // HAL does not support
+         _hidl_cb(Result::INVALID_OPERATION, -1);

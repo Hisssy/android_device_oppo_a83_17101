@@ -1,0 +1,20 @@
+--- a/wpa_supplicant/Android.mk
++++ b/wpa_supplicant/Android.mk
+@@ -1756,6 +1756,9 @@
+ include $(BUILD_EXECUTABLE)
+ 
+ ########################
++# A83 copies the Volla supplicant to the same path. Avoid merging the
++# source executable's HIDL dependencies into that prebuilt install rule.
++ifneq ($(TARGET_DEVICE),a83_17101)
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := wpa_supplicant
+ LOCAL_LICENSE_KINDS := SPDX-license-identifier-BSD SPDX-license-identifier-BSD-3-Clause SPDX-license-identifier-ISC legacy_unencumbered
+@@ -1809,6 +1812,7 @@
+ endif
+ endif
+ include $(BUILD_EXECUTABLE)
++endif
+ 
+ ########################
+ #

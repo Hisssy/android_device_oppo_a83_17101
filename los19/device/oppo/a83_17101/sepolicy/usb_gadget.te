@@ -1,0 +1,7 @@
+vendor_internal_prop(vendor_a83_usb_gadget_prop)
+set_prop(hal_usb_gadget_default, vendor_a83_usb_gadget_prop)
+get_prop(hal_usb_gadget_default, usb_control_prop)
+allow hal_usb_gadget_default sysfs_usb:file { getattr open read };
+allow hal_usb_gadget_default sysfs_usb:lnk_file read;
+allow hal_usb_gadget_default sysfs_usb:dir search;
+get_prop(vendor_init, vendor_a83_usb_gadget_prop)

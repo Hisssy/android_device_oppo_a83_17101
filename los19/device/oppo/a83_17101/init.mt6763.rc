@@ -1,0 +1,36 @@
+import /vendor/etc/init/hw/init.a83.usb.rc
+
+on init
+    chown system system /sys/devices/platform/mtkfb@0/graphics/fb0/rgb
+
+on fs && property:ro.boot.opt_ps1_rat=*
+    setprop ro.vendor.mtk_protocol1_rat_config ${ro.boot.opt_ps1_rat}
+
+on fs
+    mkdir /dev/usb-ffs 0770 shell shell
+    mkdir /dev/usb-ffs/adb 0770 shell shell
+    setprop sys.usb.ffs.aio_compat 1
+    setprop ro.crypto.state unencrypted
+    trigger nonencrypted
+
+on post-fs-data
+    mkdir /data/vendor/modem 0770 root radio
+    mkdir /data/vendor/modem/nvdata 0770 radio radio
+    mkdir /data/vendor/modem/protect_f 0770 radio radio
+    mkdir /data/vendor/modem/protect_s 0770 radio radio
+    mkdir /data/vendor/modem/nvdata/md 0770 radio radio
+    mkdir /data/vendor/modem/protect_f/md 0770 radio radio
+    mkdir /data/vendor/modem/protect_s/md 0770 radio radio
+    mkdir /data/vendor/ccci_cfg 0770 system radio
+    restorecon /data/vendor/modem
+    restorecon_recursive /data/vendor/modem/nvdata /data/vendor/modem/protect_f /data/vendor/modem/protect_s
+    restorecon /data/vendor/modem/protect_f/md/LD40_001
+    mkdir /mnt/vendor/nvdata 0700 root root
+    mkdir /mnt/vendor/protect_f 0700 root root
+    mkdir /mnt/vendor/protect_s 0700 root root
+    mount none /data/vendor/modem/nvdata /mnt/vendor/nvdata bind
+    mount none /data/vendor/modem/protect_f /mnt/vendor/protect_f bind
+    mount none /data/vendor/modem/protect_s /mnt/vendor/protect_s bind
+    # Bluetooth needs NVRAM before the framework finishes booting.
+    start nvram_daemon
+    chown system radio /sys/kernel/ccci/boot

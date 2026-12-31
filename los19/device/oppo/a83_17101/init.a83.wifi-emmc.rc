@@ -1,0 +1,7 @@
+# Only platform init can bridge vendor data into the legacy kernel path.
+on load_bpf_programs && property:vendor.a83.calibration=ready
+    mkdir /data/nvram 0755 root root
+    mkdir /data/nvram/APCFG 0755 root root
+    mkdir /data/nvram/APCFG/APRDEB 0755 root root
+    copy /data/vendor/modem/WIFI /data/nvram/APCFG/APRDEB/WIFI
+    restorecon /data/nvram/APCFG/APRDEB/WIFI

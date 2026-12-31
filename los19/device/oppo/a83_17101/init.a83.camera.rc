@@ -1,0 +1,2 @@
+on post-fs
+    setprop debug.camera.force_device 3

@@ -1,0 +1,5 @@
+type a83_smi_device, dev_type;
+
+# Volla OMX's bandwidth client sets the profile and multimedia stream information.
+allow mediacodec a83_smi_device:chr_file { getattr open read write ioctl };
+allowxperm mediacodec a83_smi_device:chr_file ioctl { 0x4f18 0x4f1c-0x4f1d };

@@ -1,0 +1,22 @@
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/touchcontrollers/PortraitStatesTouchController.java b/quickstep/src/com/android/launcher3/uioverrides/touchcontrollers/PortraitStatesTouchController.java
+index 59ade49..3abfc2e 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/touchcontrollers/PortraitStatesTouchController.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/touchcontrollers/PortraitStatesTouchController.java
+@@ -25,6 +25,7 @@ import static com.android.launcher3.anim.Interpolators.ACCEL;
+ import static com.android.launcher3.anim.Interpolators.DEACCEL;
+ import static com.android.launcher3.states.StateAnimationConfig.ANIM_ALL_APPS_FADE;
+ import static com.android.launcher3.states.StateAnimationConfig.ANIM_SCRIM_FADE;
++import static com.android.launcher3.states.StateAnimationConfig.ANIM_WORKSPACE_FADE;
+ 
+ import android.view.MotionEvent;
+ 
+@@ -126,6 +127,9 @@ public class PortraitStatesTouchController extends AbstractStateChangeTouchContr
+ 
+     private StateAnimationConfig getNormalToAllAppsAnimation() {
+         StateAnimationConfig builder = new StateAnimationConfig();
++        // Hide the workspace and hotseat behind the opaque scrim without blending their layers.
++        builder.setInterpolator(ANIM_WORKSPACE_FADE,
++                progress -> progress < ALL_APPS_SCRIM_OPAQUE_THRESHOLD ? 0f : 1f);
+         builder.setInterpolator(ANIM_ALL_APPS_FADE, Interpolators.clampToProgress(ACCEL,
+                 ALL_APPS_CONTENT_FADE_MIN_CLAMPING_THRESHOLD,
+                 ALL_APPS_CONTENT_FADE_MAX_CLAMPING_THRESHOLD));

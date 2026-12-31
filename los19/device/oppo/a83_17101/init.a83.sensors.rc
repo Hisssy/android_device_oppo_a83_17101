@@ -1,0 +1,12 @@
+on post-fs-data
+    mkdir /data/vendor/akmd 0770 system system
+
+service vendor.a83-akmd /vendor/bin/akmd09911
+    class late_start
+    user system
+    group system
+
+service vendor.a83-psensord /vendor/bin/psensord
+    class late_start
+    user system
+    group system

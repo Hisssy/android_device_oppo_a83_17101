@@ -1,0 +1,30 @@
+diff --git a/contents/section/vendor.cc b/contents/section/vendor.cc
+index 7ef54b3..da94a10 100644
+--- a/contents/section/vendor.cc
++++ b/contents/section/vendor.cc
+@@ -18,6 +18,8 @@
+ 
+ #include "linkerconfig/sectionbuilder.h"
+ 
++#include <unistd.h>
++
+ #include "linkerconfig/common.h"
+ #include "linkerconfig/environment.h"
+ #include "linkerconfig/namespacebuilder.h"
+@@ -38,6 +40,16 @@ Section BuildVendorSection(Context& ctx) {
+   namespaces.emplace_back(BuildVndkNamespace(ctx, VndkUserPartition::Vendor));
+   namespaces.emplace_back(BuildSystemNamespace(ctx));
+ 
++  if (access("/vendor/lib64/a83_camera/hw/camera.mt6763.so", F_OK) == 0) {
++    Namespace camera("a83_camera", /*is_isolated=*/true, /*is_visible=*/true);
++    camera.AddSearchPath("/vendor/${LIB}/a83_camera");
++    camera.AddPermittedPath("/vendor/${LIB}/a83_camera");
++    camera.GetLink(ctx.GetSystemNamespaceName())
++        .AddSharedLib("libc.so:libm.so:libdl.so:liblog.so:libselinux.so:libpcre2.so");
++    camera.GetLink("default").AddSharedLib("gralloc.mt6763.so:libgralloc_extra.so");
++    namespaces.emplace_back(std::move(camera));
++  }
++
+   if (android::linkerconfig::modules::IsVndkInSystemNamespace()) {
+     namespaces.emplace_back(BuildVndkInSystemNamespace(ctx));
+   }

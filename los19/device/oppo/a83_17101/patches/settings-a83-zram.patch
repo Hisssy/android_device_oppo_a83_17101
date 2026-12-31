@@ -1,0 +1,125 @@
+diff --git a/res/xml/system_dashboard_fragment.xml b/res/xml/system_dashboard_fragment.xml
+index 9228ddd..6896f0a 100644
+--- a/res/xml/system_dashboard_fragment.xml
++++ b/res/xml/system_dashboard_fragment.xml
+@@ -72,4 +72,14 @@
+         android:order="-30"
+         android:fragment="com.android.settings.system.ResetDashboardFragment"
+         settings:controller="com.android.settings.system.ResetPreferenceController"/>
++    <ListPreference
++        android:key="a83_zram"
++        android:title="@string/a83_zram_title"
++        android:icon="@drawable/ic_settings_memory"
++        android:dialogTitle="@string/a83_zram_info"
++        android:order="-200"
++        android:persistent="false"
++        android:entries="@array/a83_zram_entries"
++        android:entryValues="@array/a83_zram_values"
++        settings:controller="com.android.settings.system.A83ZramPreferenceController" />
+ </PreferenceScreen>
+diff --git a/res/values/a83_zram.xml b/res/values/a83_zram.xml
+new file mode 100644
+index 0000000..1139d6b
+--- /dev/null
++++ b/res/values/a83_zram.xml
+@@ -0,0 +1,15 @@
++<resources>
++    <string name="a83_zram_title">ZRAM size</string>
++    <string name="a83_zram_info">ZRAM size (restart required)</string>
++    <string name="a83_zram_pending">Now %1$s · After restart %2$s</string>
++    <string-array name="a83_zram_entries" translatable="false">
++        <item>@string/switch_off_text</item>
++        <item>512 MB</item>
++        <item>1 GB</item>
++        <item>1.5 GB</item>
++        <item>2 GB</item>
++    </string-array>
++    <string-array name="a83_zram_values" translatable="false">
++        <item>0</item><item>512</item><item>1024</item><item>1536</item><item>2048</item>
++    </string-array>
++</resources>
+diff --git a/res/values-zh-rCN/a83_zram.xml b/res/values-zh-rCN/a83_zram.xml
+new file mode 100644
+index 0000000..2b622b4
+--- /dev/null
++++ b/res/values-zh-rCN/a83_zram.xml
+@@ -0,0 +1,5 @@
++<resources>
++    <string name="a83_zram_title">ZRAM 大小</string>
++    <string name="a83_zram_info">ZRAM 大小（重启后生效）</string>
++    <string name="a83_zram_pending">当前 %1$s · 重启后 %2$s</string>
++</resources>
+diff --git a/src/com/android/settings/system/A83ZramPreferenceController.java b/src/com/android/settings/system/A83ZramPreferenceController.java
+new file mode 100644
+index 0000000..cef777e
+--- /dev/null
++++ b/src/com/android/settings/system/A83ZramPreferenceController.java
+@@ -0,0 +1,68 @@
++package com.android.settings.system;
++
++import android.content.Context;
++import android.os.Build;
++import android.os.Process;
++import android.os.SystemProperties;
++import android.os.UserManager;
++import android.util.Log;
++
++import androidx.preference.ListPreference;
++import androidx.preference.Preference;
++
++import com.android.settings.R;
++import com.android.settings.core.BasePreferenceController;
++
++public final class A83ZramPreferenceController extends BasePreferenceController
++        implements Preference.OnPreferenceChangeListener {
++    private static final String PROP = "persist.sys.a83.zram_mb";
++
++    public A83ZramPreferenceController(Context context, String key) {
++        super(context, key);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return "full_oppo6763_17101".equals(Build.BOARD)
++                && mContext.getSystemService(UserManager.class).isAdminUser()
++                ? AVAILABLE : UNSUPPORTED_ON_DEVICE;
++    }
++
++    @Override
++    public void updateState(Preference preference) {
++        ListPreference list = (ListPreference) preference;
++        list.setValue(SystemProperties.get(PROP, "1024"));
++        updateSummary(list, list.getValue());
++    }
++
++    private void updateSummary(ListPreference list, String value) {
++        int index = list.findIndexOfValue(value);
++        if (index < 0) return;
++        // SwapTotal excludes the swap header page. Round to the nearest MiB.
++        long[] kb = {-1};
++        Process.readProcLines("/proc/meminfo", new String[]{"SwapTotal:"}, kb);
++        int current = kb[0] < 0 ? -1 : list.findIndexOfValue(Long.toString((kb[0] + 512) / 1024));
++        CharSequence target = list.getEntries()[index];
++        if (current >= 0 && current != index) {
++            list.setSummary(mContext.getString(R.string.a83_zram_pending,
++                    list.getEntries()[current], target));
++        } else {
++            list.setSummary(target);
++        }
++    }
++
++    @Override
++    public boolean onPreferenceChange(Preference preference, Object value) {
++        ListPreference list = (ListPreference) preference;
++        String size = String.valueOf(value);
++        if (!isAvailable() || list.findIndexOfValue(size) < 0) return false;
++        try {
++            SystemProperties.set(PROP, size);
++        } catch (RuntimeException e) {
++            Log.e("A83Zram", "Cannot save ZRAM size", e);
++            return false;
++        }
++        updateSummary(list, size);
++        return true;
++    }
++}

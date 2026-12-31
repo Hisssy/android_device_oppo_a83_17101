@@ -1,0 +1,2 @@
+on post-fs-data
+    restorecon /data/nvram /data/nvram/APCFG /data/nvram/APCFG/APRDEB /data/nvram/APCFG/APRDEB/WIFI

@@ -1,0 +1,3 @@
+# vendor_load_properties runs in second-stage init, not the vendor_init subcontext.
+type proc_a83_project, fs_type, proc_type;
+allow init { proc_a83_project a83_sensor_board_proc }:file r_file_perms;

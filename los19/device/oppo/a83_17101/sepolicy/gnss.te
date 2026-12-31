@@ -1,0 +1,43 @@
+type a83_mnld, domain;
+type a83_mnld_exec, exec_type, vendor_file_type, file_type;
+type a83_gnss_data_file, file_type, data_file_type;
+init_daemon_domain(a83_mnld)
+
+vendor_internal_prop(a83_gnss_nvram_prop)
+get_prop(a83_mnld, a83_gnss_nvram_prop)
+set_prop(vendor_init, a83_gnss_nvram_prop)
+allow vendor_init a83_gnss_data_file:file { create open write setattr };
+
+allow a83_mnld gnss_device:chr_file rw_file_perms;
+allow a83_mnld a83_gnss_data_file:dir create_dir_perms;
+allow a83_mnld a83_gnss_data_file:file create_file_perms;
+allow a83_mnld a83_gnss_data_file:sock_file create_file_perms;
+
+# The A.40 HAL and daemon exchange datagrams over abstract UNIX sockets.
+allow a83_mnld hal_gnss_default:unix_dgram_socket sendto;
+allow hal_gnss_default a83_mnld:unix_dgram_socket sendto;
+vndbinder_use(hal_gnss_default)
+
+# Same read-only NVRAM flow as the Bluetooth HAL.
+allow a83_mnld mnt_vendor_file:dir search;
+allow a83_mnld a83_modem_data_file:dir search;
+allow a83_mnld a83_modem_data_file:file r_file_perms;
+get_prop(a83_mnld, a83_nvram_prop)
+
+# EPO and SUPL use netd DNS and network selection.
+net_domain(a83_mnld)
+
+type a83_agpsd, domain;
+type a83_agpsd_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(a83_agpsd)
+net_domain(a83_agpsd)
+allow a83_agpsd a83_gnss_data_file:dir create_dir_perms;
+allow a83_agpsd a83_gnss_data_file:file create_file_perms;
+allow a83_agpsd a83_gnss_data_file:sock_file create_file_perms;
+allow a83_agpsd a83_mnld:unix_dgram_socket sendto;
+allow a83_mnld a83_agpsd:unix_dgram_socket sendto;
+get_prop(a83_agpsd, a83_gnss_nvram_prop)
+
+# MD1 CCCI_IPC_UART, only for the AGPS control plane.
+type a83_agps_uart, dev_type;
+allow a83_agpsd a83_agps_uart:chr_file rw_file_perms;

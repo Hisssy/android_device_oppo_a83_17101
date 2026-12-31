@@ -1,0 +1,14 @@
+--- a/camera/device/3.3/default/convert.cpp
++++ b/camera/device/3.3/default/convert.cpp
+@@ -36,6 +36,11 @@
+     dst->v3_2.id = src->mId;
+     dst->v3_2.overrideFormat = (PixelFormat) src->format;
+     dst->v3_2.maxBuffers = src->max_buffers;
++    if (src->stream_type == CAMERA3_STREAM_OUTPUT && src->max_buffers == 1 &&
++        src->format == static_cast<int>(PixelFormat::RAW16) &&
++        src->width == 4224 && src->height == 3136 && getenv("A83_CAMERA_LEGACY") != nullptr) {
++        dst->v3_2.maxBuffers = 3;
++    }
+     if (src->stream_type == CAMERA3_STREAM_OUTPUT) {
+         dst->v3_2.consumerUsage = (BufferUsageFlags)0;
+         dst->v3_2.producerUsage = (BufferUsageFlags)src->usage;

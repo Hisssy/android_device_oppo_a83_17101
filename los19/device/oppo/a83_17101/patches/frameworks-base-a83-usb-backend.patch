@@ -1,0 +1,43 @@
+--- a/services/usb/java/com/android/server/usb/UsbDeviceManager.java
++++ b/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+@@ -292,7 +292,9 @@
+         mContentResolver = context.getContentResolver();
+         PackageManager pm = mContext.getPackageManager();
+         mHasUsbAccessory = pm.hasSystemFeature(PackageManager.FEATURE_USB_ACCESSORY);
+-        initRndisAddress();
++        // A83 uses ConfigFS rndis.gs4, not the legacy android_usb MAC node.
++        final boolean a83 = "full_oppo6763_17101".equals(Build.BOARD);
++        if (!a83) initRndisAddress();
+ 
+         boolean halNotPresent = false;
+         try {
+@@ -305,16 +307,19 @@
+         }
+ 
+         mControlFds = new HashMap<>();
+-        FileDescriptor mtpFd = nativeOpenControl(UsbManager.USB_FUNCTION_MTP);
+-        if (mtpFd == null) {
+-            Slog.e(TAG, "Failed to open control for mtp");
+-        }
+-        mControlFds.put(UsbManager.FUNCTION_MTP, mtpFd);
+-        FileDescriptor ptpFd = nativeOpenControl(UsbManager.USB_FUNCTION_PTP);
+-        if (ptpFd == null) {
+-            Slog.e(TAG, "Failed to open control for ptp");
+-        }
+-        mControlFds.put(UsbManager.FUNCTION_PTP, ptpFd);
++        // A null control fd selects the kernel MTP/PTP backend (/dev/mtp_usb).
++        if (!a83) {
++            FileDescriptor mtpFd = nativeOpenControl(UsbManager.USB_FUNCTION_MTP);
++            if (mtpFd == null) {
++                Slog.e(TAG, "Failed to open control for mtp");
++            }
++            mControlFds.put(UsbManager.FUNCTION_MTP, mtpFd);
++            FileDescriptor ptpFd = nativeOpenControl(UsbManager.USB_FUNCTION_PTP);
++            if (ptpFd == null) {
++                Slog.e(TAG, "Failed to open control for ptp");
++            }
++            mControlFds.put(UsbManager.FUNCTION_PTP, ptpFd);
++        }
+ 
+         if (halNotPresent) {
+             /**

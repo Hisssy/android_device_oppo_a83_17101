@@ -1,0 +1,170 @@
+--- a/src/com/android/phone/PhoneGlobals.java
++++ b/src/com/android/phone/PhoneGlobals.java
+@@ -397,6 +397,9 @@ public class PhoneGlobals extends ContextWrapper {
+             TelephonyComponentFactory.getInstance().injectTheComponentFactory(parser);
+             // Initialize the telephony framework
+             PhoneFactory.makeDefaultPhones(this);
++            if (android.os.SystemProperties.getBoolean("ro.vendor.a83.ims_network_bridge", false)) {
++                new A83ImsNetwork(this).start();
++            }
+ 
+             // Only bring up ImsResolver if the device supports having an IMS stack.
+             if (getPackageManager().hasSystemFeature(
+--- /dev/null
++++ b/src/com/android/phone/A83ImsNetwork.java
+@@ -0,0 +1,155 @@
++package com.android.phone;
++
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.database.ContentObserver;
++import android.net.ConnectivityManager;
++import android.net.LinkProperties;
++import android.net.Network;
++import android.net.NetworkCapabilities;
++import android.net.NetworkRequest;
++import android.net.TelephonyNetworkSpecifier;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.SystemProperties;
++import android.provider.Settings;
++import android.telephony.CarrierConfigManager;
++import android.telephony.SubscriptionInfo;
++import android.telephony.SubscriptionManager;
++import android.util.Log;
++
++import com.android.ims.ImsManager;
++import com.android.internal.telephony.TelephonyIntents;
++
++import java.util.List;
++
++final class A83ImsNetwork {
++    private static final String TAG = "A83ImsNetwork";
++    private static final String NET_ID_PROPERTY = "ril.a83.ims_netid";
++
++    private final Context mContext;
++    private final ConnectivityManager mConnectivity;
++    private final SubscriptionManager mSubscriptions;
++    private final Handler mHandler = new Handler(Looper.getMainLooper());
++
++    private ConnectivityManager.NetworkCallback mCallback;
++    private int mSubscriptionId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
++    private Network mNetwork;
++
++    A83ImsNetwork(Context context) {
++        mContext = context;
++        mConnectivity = context.getSystemService(ConnectivityManager.class);
++        mSubscriptions = context.getSystemService(SubscriptionManager.class);
++    }
++
++    void start() {
++        publish(null);
++        IntentFilter filter = new IntentFilter(Intent.ACTION_AIRPLANE_MODE_CHANGED);
++        filter.addAction(CarrierConfigManager.ACTION_CARRIER_CONFIG_CHANGED);
++        filter.addAction(TelephonyIntents.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED);
++        filter.addAction(TelephonyIntents.ACTION_SIM_STATE_CHANGED);
++        mContext.registerReceiver(new BroadcastReceiver() {
++            @Override public void onReceive(Context context, Intent intent) {
++                refresh();
++            }
++        }, filter, null, mHandler);
++        mSubscriptions.addOnSubscriptionsChangedListener(
++                new SubscriptionManager.OnSubscriptionsChangedListener() {
++                    @Override public void onSubscriptionsChanged() {
++                        refresh();
++                    }
++                });
++        mContext.getContentResolver().registerContentObserver(SubscriptionManager.CONTENT_URI,
++                true, new ContentObserver(mHandler) {
++                    @Override public void onChange(boolean selfChange) {
++                        refresh();
++                    }
++                });
++        mHandler.post(this::refresh);
++    }
++
++    private int eligibleSubscription() {
++        if (Settings.Global.getInt(mContext.getContentResolver(),
++                Settings.Global.AIRPLANE_MODE_ON, 0) != 0) {
++            return SubscriptionManager.INVALID_SUBSCRIPTION_ID;
++        }
++        List<SubscriptionInfo> active = mSubscriptions.getActiveSubscriptionInfoList();
++        if (active == null || active.isEmpty()) {
++            return SubscriptionManager.INVALID_SUBSCRIPTION_ID;
++        }
++        int defaultData = SubscriptionManager.getDefaultDataSubscriptionId();
++        for (SubscriptionInfo info : active) {
++            if (active.size() == 1 || info.getSubscriptionId() == defaultData) {
++                ImsManager ims = ImsManager.getInstance(mContext, info.getSimSlotIndex());
++                if (ims.isVolteEnabledByPlatform()
++                        && ims.isEnhanced4gLteModeSettingEnabledByUser()) {
++                    return info.getSubscriptionId();
++                }
++                break;
++            }
++        }
++        return SubscriptionManager.INVALID_SUBSCRIPTION_ID;
++    }
++
++    private void refresh() {
++        int subId = eligibleSubscription();
++        if (subId == mSubscriptionId) {
++            return;
++        }
++        if (mCallback != null) {
++            mConnectivity.unregisterNetworkCallback(mCallback);
++            mCallback = null;
++            publish(null);
++        }
++        mSubscriptionId = subId;
++        if (!SubscriptionManager.isValidSubscriptionId(subId)) {
++            return;
++        }
++
++        NetworkRequest request = new NetworkRequest.Builder()
++                .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
++                .addCapability(NetworkCapabilities.NET_CAPABILITY_IMS)
++                .setNetworkSpecifier(new TelephonyNetworkSpecifier.Builder()
++                        .setSubscriptionId(subId)
++                        .build())
++                .build();
++        mCallback = new ConnectivityManager.NetworkCallback() {
++            @Override public void onLinkPropertiesChanged(Network network, LinkProperties links) {
++                if (mCallback != this) {
++                    return;
++                }
++                String iface = links.getInterfaceName();
++                if (iface != null && iface.matches("ccmni[0-9]+")) {
++                    if (!network.equals(mNetwork)) {
++                        publish(network);
++                    }
++                } else if (network.equals(mNetwork)) {
++                    publish(null);
++                }
++            }
++
++            @Override public void onLost(Network network) {
++                if (mCallback == this && network.equals(mNetwork)) {
++                    publish(null);
++                }
++            }
++        };
++        try {
++            mConnectivity.requestNetwork(request, mCallback, mHandler);
++            Log.i(TAG, "Requested cellular IMS for subscription " + subId);
++        } catch (RuntimeException e) {
++            mCallback = null;
++            mSubscriptionId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
++            Log.e(TAG, "Could not request cellular IMS", e);
++        }
++    }
++
++    private void publish(Network network) {
++        long netId = network == null ? 0 : network.getNetworkHandle() >>> 32;
++        SystemProperties.set(NET_ID_PROPERTY, Long.toString(netId));
++        mNetwork = network;
++        Log.i(TAG, "IMS netId=" + netId);
++    }
++}

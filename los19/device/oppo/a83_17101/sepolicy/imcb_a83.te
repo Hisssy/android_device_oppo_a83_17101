@@ -1,0 +1,23 @@
+type a83_imcb, domain;
+type a83_imcb_exec, exec_type, vendor_file_type, file_type;
+type a83_imcb_device, dev_type;
+type a83_imcb_socket, file_type;
+type a83_imcb_ut_socket, file_type;
+
+init_daemon_domain(a83_imcb)
+create_pty(a83_imcb)
+get_prop(a83_imcb, a83_ims_prop)
+get_prop(a83_imcb, a83_ims_feature_prop)
+allow a83_imcb self:capability { setuid setgid chown fowner };
+allow a83_imcb a83_imcb_device:chr_file rw_file_perms;
+# IMCB reads the CCCI version before selecting its device node.
+allow a83_imcb a83_ccci_status:file r_file_perms;
+allow a83_imcb a83_mux_device:dir rw_dir_perms;
+allow a83_imcb a83_mux_device:lnk_file create_file_perms;
+allow a83_imcb a83_imcb_devpts:chr_file setattr;
+
+allow rild a83_imcb_devpts:chr_file rw_file_perms;
+allowxperm rild a83_imcb_devpts:chr_file ioctl unpriv_tty_ioctls;
+unix_socket_connect(a83_imsm, a83_imcb, a83_imcb)
+
+neverallow a83_imcb dev_type:blk_file *;

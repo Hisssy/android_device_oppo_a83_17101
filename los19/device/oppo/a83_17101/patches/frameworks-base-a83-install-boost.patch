@@ -1,0 +1,121 @@
+--- a/services/core/Android.bp
++++ b/services/core/Android.bp
+@@ -155,6 +155,7 @@
+         "android.hardware.rebootescrow-V1-java",
+         "android.hardware.soundtrigger-V2.3-java",
+         "android.hardware.power.stats-V1-java",
++        "//hardware/google/interfaces:pixel-power-ext-V1-java",
+         "android.hidl.manager-V1.2-java",
+         "capture_state_listener-aidl-java",
+         "icu4j_calendar_astronomer",
+--- a/services/core/java/com/android/server/pm/PackageInstallerSession.java
++++ b/services/core/java/com/android/server/pm/PackageInstallerSession.java
+@@ -1548,6 +1548,7 @@
+                 Binder.restoreCallingIdentity(identity);
+             }
+ 
++            boostInstall(8000);
+             ParcelFileDescriptor targetPfd = openTargetInternal(target.getAbsolutePath(),
+                     O_CREAT | O_WRONLY, 0644);
+             Os.chmod(target.getAbsolutePath(), 0644);
+@@ -1726,8 +1727,68 @@
+         mHandler.obtainMessage(MSG_ON_SESSION_SEALED).sendToTarget();
+     }
+ 
++    // A83: only the system install UI, adb and explicitly confirmed sessions.
++    // The initiating package is checked against the caller by PackageInstallerService.
++    private void boostInstall(int durationMs) {
++        if (params.isStaged || params.isMultiPackage || isApexSession()
++                || isDataLoaderInstallation()
++                || params.installScenario == PackageManager.INSTALL_SCENARIO_BULK
++                || params.installScenario == PackageManager.INSTALL_SCENARIO_BULK_SECONDARY
++                || params.installReason == PackageManager.INSTALL_REASON_DEVICE_RESTORE) {
++            return;
++        }
++        synchronized (mLock) {
++            if (mDestroyed || mFinalStatus != 0) return;
++            if (!mPermissionsManuallyAccepted && mInstallerUid != Process.SHELL_UID
++                    && !(params.installReason == PackageManager.INSTALL_REASON_USER
++                    && mPm.mRequiredInstallerPackage != null
++                    && mPm.mRequiredInstallerPackage.equals(mInstallSource.initiatingPackageName))) {
++                return;
++            }
++        }
++        updateInstallBoost(sessionId, durationMs);
++    }
++
++    // The HAL has one shared hint. An overlapping install must not cancel its peers.
++    private static final android.util.SparseLongArray sInstallDeadlines =
++            new android.util.SparseLongArray();
++
++    private static void updateInstallBoost(int id, int durationMs) {
++        synchronized (sInstallDeadlines) {
++            if (durationMs == 0 && sInstallDeadlines.indexOfKey(id) < 0) return;
++            final long now = android.os.SystemClock.elapsedRealtime();
++            sInstallDeadlines.put(id, now + durationMs);
++            long end = now;
++            for (int i = sInstallDeadlines.size() - 1; i >= 0; i--) {
++                long deadline = sInstallDeadlines.valueAt(i);
++                if (deadline <= now) {
++                    sInstallDeadlines.removeAt(i);
++                } else {
++                    end = Math.max(end, deadline);
++                }
++            }
++            final long token = Binder.clearCallingIdentity();
++            try {
++                android.os.IBinder power = android.os.ServiceManager.checkService(
++                        "android.hardware.power.IPower/default");
++                if (power == null) return;
++                google.hardware.power.extension.pixel.IPowerExt ext =
++                        google.hardware.power.extension.pixel.IPowerExt.Stub.asInterface(
++                                power.getExtension());
++                if (ext != null) {
++                    ext.setBoost("APP_INSTALL", end == now ? -1 : (int) (end - now));
++                }
++            } catch (android.os.RemoteException | RuntimeException e) {
++                Slog.w(TAG, "Optional install boost unavailable", e);
++            } finally {
++                Binder.restoreCallingIdentity(token);
++            }
++        }
++    }
++
+     private void handleSessionSealed() {
+         assertSealed("dispatchSessionSealed");
++        boostInstall(20000);
+         // Persist the fact that we've sealed ourselves to prevent
+         // mutations of any hard links we create.
+         mCallback.onSessionSealedBlocking(this);
+@@ -2430,6 +2491,7 @@
+             } // else, we'll wait until we parse to determine if we need to
+         }
+ 
++        boostInstall(20000);
+         boolean silentUpdatePolicyEnforceable = false;
+         synchronized (mLock) {
+             if (mRelinquished) {
+@@ -2482,6 +2544,7 @@
+     }
+ 
+     private void sendPendingUserActionIntent() {
++        updateInstallBoost(sessionId, 0);
+         // User needs to confirm installation;
+         // give installer an intent they can use to involve
+         // user.
+@@ -3683,6 +3746,7 @@
+         }
+ 
+         if (activeCount == 0) {
++            if (!isSealed()) updateInstallBoost(sessionId, 0);
+             mCallback.onSessionActiveChanged(this, false);
+         }
+     }
+@@ -4193,6 +4257,7 @@
+     }
+ 
+     private void dispatchSessionFinished(int returnCode, String msg, Bundle extras) {
++        updateInstallBoost(sessionId, 0);
+         sendUpdateToRemoteStatusReceiver(returnCode, msg, extras);
+ 
+         synchronized (mLock) {

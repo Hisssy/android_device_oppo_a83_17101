@@ -1,0 +1,5 @@
+runtime_resource_overlay {
+    name: "A83NetworkStackOverlay",
+    vendor: true,
+    sdk_version: "current",
+}

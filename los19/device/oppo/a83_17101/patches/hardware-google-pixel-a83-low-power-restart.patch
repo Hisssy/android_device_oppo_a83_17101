@@ -1,0 +1,45 @@
+--- a/power-libperfmgr/aidl/Power.cpp
++++ b/power-libperfmgr/aidl/Power.cpp
+@@ -44,6 +44,7 @@
+ constexpr char kPowerHalStateProp[] = "vendor.powerhal.state";
+ constexpr char kPowerHalAudioProp[] = "vendor.powerhal.audio";
+ constexpr char kPowerHalRenderingProp[] = "vendor.powerhal.rendering";
++constexpr char kPowerHalLowPowerProp[] = "vendor.powerhal.low_power";
+ constexpr char kPowerHalAdpfRateProp[] = "vendor.powerhal.adpf.rate";
+ constexpr int64_t kPowerHalAdpfRateDefault = -1;
+ 
+@@ -88,6 +89,11 @@
+         mHintManager->DoHint("EXPENSIVE_RENDERING");
+     }
+ 
++    // The framework may keep LOW_POWER enabled across a HAL process restart.
++    if (::android::base::GetBoolProperty(kPowerHalLowPowerProp, false)) {
++        mHintManager->DoHint("LOW_POWER");
++    }
++
+     // Now start to take powerhint
+     LOG(INFO) << "PowerHAL ready to take hints, Adpf update rate: " << mAdpfRateNs;
+ }
+@@ -97,6 +103,9 @@
+     PowerSessionManager::getInstance()->updateHintMode(toString(type), enabled);
+     switch (type) {
+         case Mode::LOW_POWER:
++            if (!::android::base::SetProperty(kPowerHalLowPowerProp, enabled ? "1" : "0")) {
++                LOG(WARNING) << "Failed to save LOW_POWER state";
++            }
+             mDisplayLowPower->SetDisplayLowPower(enabled);
+             if (enabled) {
+                 mHintManager->DoHint(toString(type));
+diff --git a/power-libperfmgr/aidl/android.hardware.power-service.pixel-libperfmgr.rc b/power-libperfmgr/aidl/android.hardware.power-service.pixel-libperfmgr.rc
+--- a/power-libperfmgr/aidl/android.hardware.power-service.pixel-libperfmgr.rc
++++ b/power-libperfmgr/aidl/android.hardware.power-service.pixel-libperfmgr.rc
+@@ -4,9 +4,6 @@ service vendor.power-hal-aidl /vendor/bin/hw/android.hardware.power-service.pixel
+     group system
+     priority -20
+ 
+-on late-fs
+-     start vendor.power-hal-aidl
+-
+ # restart powerHAL when framework died
+ on property:init.svc.zygote=restarting && property:vendor.powerhal.state=*
+     setprop vendor.powerhal.state ""

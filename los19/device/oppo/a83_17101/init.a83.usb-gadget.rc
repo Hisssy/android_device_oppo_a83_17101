@@ -1,0 +1,10 @@
+service vendor.a83-usb-gadget /vendor/bin/hw/android.hardware.usb.gadget@1.2-service-a83
+    interface android.hardware.usb.gadget@1.0::IUsbGadget default
+    interface android.hardware.usb.gadget@1.1::IUsbGadget default
+    interface android.hardware.usb.gadget@1.2::IUsbGadget default
+    class hal
+    user system
+    group system
+
+on property:vendor.a83.usb.gadget=* && property:sys.usb.configfs=1
+    setprop sys.usb.config ${vendor.a83.usb.gadget}

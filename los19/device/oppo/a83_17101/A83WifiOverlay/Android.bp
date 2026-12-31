@@ -1,0 +1,5 @@
+runtime_resource_overlay {
+    name: "A83WifiOverlay",
+    vendor: true,
+    sdk_version: "current",
+}
